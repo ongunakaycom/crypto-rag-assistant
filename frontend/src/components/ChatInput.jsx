@@ -103,7 +103,7 @@ const ChatInput = ({ quota, locked, isSending, inputText, setInputText, onSubmit
       )}
 
       <div className="hint">
-        ENTER TO TRANSMIT // SHIFT+ENTER FOR NEWLINE // ANSWERS ARE GROUNDED IN LIVE BTC DATA — NOT FINANCIAL ADVICE
+        ENTER TO TRANSMIT // SHIFT+ENTER FOR NEWLINE // ANSWERS GROUNDED IN LIVE MARKET DATA (BTC, ETH, SOL, AVAX, XRP...) — NOT FINANCIAL ADVICE
       </div>
     </div>
   );

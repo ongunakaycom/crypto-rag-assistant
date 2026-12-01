@@ -1,5 +1,6 @@
 import hashlib
 import os
+import re
 import uuid
 from datetime import datetime, timedelta
 
@@ -40,6 +41,25 @@ class Config:
 # CRYPTO SERVICE (Data + AI)
 # =========================================================
 class CryptoService:
+    COINGECKO_IDS = {
+        "bitcoin": "bitcoin",
+        "btc": "bitcoin",
+        "ethereum": "ethereum",
+        "eth": "ethereum",
+        "solana": "solana",
+        "sol": "solana",
+        "avalanche": "avalanche-2",
+        "avax": "avalanche-2",
+        "xrp": "ripple",
+        "ripple": "ripple",
+        "cardano": "cardano",
+        "ada": "cardano",
+        "dogecoin": "dogecoin",
+        "doge": "dogecoin",
+        "polkadot": "polkadot",
+        "dot": "polkadot",
+    }
+
     def __init__(self):
         if Config.GOOGLE_API_KEY:
             try:
@@ -61,9 +81,9 @@ class CryptoService:
 
         print(f"[CG INIT] CoinGecko API key: {'present' if Config.COINGECKO_API_KEY else 'MISSING'}")
 
-        self.btc_df = None
+        self.coin_dfs = {}   # coin_id -> pd.DataFrame
         self.last_fetch = None
-        self._load_bitcoin_data()
+        self._load_all_coin_data()
 
     # ------------------------------------------------------------------
     # Data
@@ -74,58 +94,84 @@ class CryptoService:
             headers["x-cg-demo-api-key"] = Config.COINGECKO_API_KEY
         return headers
 
-    def _load_bitcoin_data(self):
+    def _load_coin_data(self, coin_id, cg_id):
         try:
-            url = "https://api.coingecko.com/api/v3/coins/bitcoin/market_chart"
+            url = f"https://api.coingecko.com/api/v3/coins/{cg_id}/market_chart"
             params = {"vs_currency": "usd", "days": "90", "interval": "daily"}
             resp = requests.get(url, params=params, headers=self._headers(), timeout=15)
 
-            if resp.status_code == 401:
-                print("[DATA ERROR] CoinGecko 401 — invalid API key.")
-                return
             if resp.status_code == 429:
-                print("[DATA ERROR] CoinGecko 429 — rate limit exceeded.")
-                return
+                print(f"[DATA ERROR] CoinGecko 429 — rate limit exceeded for {coin_id}.")
+                return None
+            if resp.status_code == 401:
+                print(f"[DATA ERROR] CoinGecko 401 — invalid API key for {coin_id}.")
+                return None
 
             resp.raise_for_status()
             prices = resp.json().get("prices", [])
             if not prices:
-                print("[DATA ERROR] CoinGecko returned empty dataset.")
-                return
+                print(f"[DATA ERROR] CoinGecko returned empty dataset for {coin_id}.")
+                return None
 
             df = pd.DataFrame(prices, columns=["timestamp", "close"])
             df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms")
             df = df.set_index("timestamp").sort_index()
-
-            self.btc_df = df
-            self.last_fetch = datetime.utcnow()
             print(
-                f"[DATA] CoinGecko loaded: {len(df)} rows "
+                f"[DATA] CoinGecko loaded {coin_id}: {len(df)} rows "
                 f"({df.index[0].date()} -> {df.index[-1].date()}), "
                 f"latest price ${df['close'].iloc[-1]:,.2f}"
             )
+            return df
         except Exception as e:
-            print(f"[DATA ERROR] CoinGecko fetch failed: {e}")
-            self.btc_df = None
+            print(f"[DATA ERROR] CoinGecko fetch failed for {coin_id}: {e}")
+            return None
+
+    def _load_all_coin_data(self):
+        loaded = {}
+        for alias, cg_id in self.COINGECKO_IDS.items():
+            df = self._load_coin_data(alias, cg_id)
+            if df is not None:
+                loaded[alias] = df
+        self.coin_dfs = loaded
+        self.last_fetch = datetime.utcnow()
+        print(f"[DATA] Loaded {len(self.coin_dfs)} coin datasets.")
 
     def _refresh_if_stale(self):
         if self.last_fetch is None:
-            self._load_bitcoin_data()
+            self._load_all_coin_data()
             return
         age = (datetime.utcnow() - self.last_fetch).total_seconds()
         if age > 300:
             print(f"[DATA] Cache is {age:.0f}s old — refreshing...")
-            self._load_bitcoin_data()
+            self._load_all_coin_data()
 
     # ------------------------------------------------------------------
-    # Metrics
+    # Coin detection + metrics
     # ------------------------------------------------------------------
-    def get_btc_metrics(self):
+    @staticmethod
+    def detect_coins(text):
+        """Return a list of detected coin aliases from the text."""
+        if not text:
+            return []
+        found = set()
+        text_lower = text.lower()
+        for alias in CryptoService.COINGECKO_IDS:
+            # Match whole words / common patterns
+            pattern = r"\b" + re.escape(alias) + r"\b"
+            if re.search(pattern, text_lower):
+                found.add(alias)
+        # Always include Bitcoin as default if no coin detected
+        if not found:
+            found.add("bitcoin")
+        return sorted(found)
+
+    def get_coin_metrics(self, coin_id):
+        """Return metrics dict for a given coin alias (e.g. 'bitcoin', 'eth')."""
         self._refresh_if_stale()
-        if self.btc_df is None or self.btc_df.empty or len(self.btc_df) < 14:
+        df = self.coin_dfs.get(coin_id)
+        if df is None or df.empty or len(df) < 14:
             return None
 
-        df = self.btc_df
         rsi = ta.momentum.RSIIndicator(close=df["close"], window=14).rsi().iloc[-1]
         current_price = df["close"].iloc[-1]
 
@@ -144,6 +190,7 @@ class CryptoService:
         recent = df["close"].iloc[-50:] if len(df) >= 50 else df["close"]
 
         return {
+            "coin": coin_id,
             "price": round(float(current_price), 2),
             "rsi": round(float(rsi), 2),
             "trend": trend,
@@ -156,6 +203,16 @@ class CryptoService:
             "source": "CoinGecko (live)",
         }
 
+    def get_all_metrics_for_message(self, user_message):
+        """Detect coins in message and return metrics for each."""
+        detected = self.detect_coins(user_message)
+        results = []
+        for coin_id in detected:
+            m = self.get_coin_metrics(coin_id)
+            if m:
+                results.append(m)
+        return results
+
     # ------------------------------------------------------------------
     # Chat (Gemini)
     # ------------------------------------------------------------------
@@ -163,27 +220,35 @@ class CryptoService:
         if not self.model:
             return "Sorry, the AI service is currently unavailable. Please try again later."
 
-        metrics = self.get_btc_metrics()
-        if not metrics:
-            return "I can't access Bitcoin market data right now. Please try again later."
+        metrics_list = self.get_all_metrics_for_message(user_message)
+        if not metrics_list:
+            return "I can't access market data right now. Please try again later."
+
+        # Build market data section for all detected coins
+        market_data_lines = []
+        for m in metrics_list:
+            market_data_lines.append(
+                f"\n{m['coin'].upper()} ({m['source']}):\n"
+                f"- Price: ${m['price']:,.2f}\n"
+                f"- RSI (14): {m['rsi']}\n"
+                f"- Trend: {m['trend']}\n"
+                f"- Signal: {m['signal']}\n"
+                f"- 24h Change: {m['change_24h']}\n"
+                f"- Volatility: {m['volatility']}%\n"
+                f"- Support: ${m['support']:,.2f}\n"
+                f"- Resistance: ${m['resistance']:,.2f}\n"
+                f"- Last update: {m['last_updated']}"
+            )
+        market_data_block = "".join(market_data_lines)
 
         system_prompt = f"""You are an experienced crypto market analyst and chat assistant named "Crypto Bot".
 Talk to users in a friendly, natural, helpful way — behave like ChatGPT or Gemini.
 
-Current Bitcoin market data ({metrics['source']}):
-- Price: ${metrics['price']:,.2f}
-- RSI (14): {metrics['rsi']}
-- Trend: {metrics['trend']}
-- Signal: {metrics['signal']}
-- 24h Change: {metrics['change_24h']}
-- Volatility: {metrics['volatility']}%
-- Support: ${metrics['support']:,.2f}
-- Resistance: ${metrics['resistance']:,.2f}
-- Last update: {metrics['last_updated']}
+Current cryptocurrency market data ({', '.join(m['coin'].upper() for m in metrics_list)} — {metrics_list[0]['source']}):{market_data_block}
 
 Rules:
 1. If the user greets you, greet back and ask how they are.
-2. If asked about Bitcoin, use the data above and give a natural-language analysis.
+2. If asked about any cryptocurrency (Bitcoin, Ethereum, Solana, Avalanche, XRP, etc.), use the live data above for that specific coin.
 3. You can chat about general crypto topics (blockchain, altcoins, market trends, etc.).
 4. NEVER reply with a template like "📊 Market Update". Speak naturally.
 5. Keep answers concise but detailed when needed.
@@ -563,8 +628,9 @@ def health_check():
         "google_key": bool(Config.GOOGLE_API_KEY),
         "mongo_connected": auth_service.users is not None,
         "db_name": Config.DB_NAME,
-        "data_loaded": crypto_service.btc_df is not None,
-        "rows": len(crypto_service.btc_df) if crypto_service.btc_df is not None else 0,
+        "data_loaded": len(crypto_service.coin_dfs) > 0,
+        "coins_loaded": list(crypto_service.coin_dfs.keys()),
+        "rows": sum(len(df) for df in crypto_service.coin_dfs.values()),
         "last_fetch": crypto_service.last_fetch.isoformat() if crypto_service.last_fetch else None,
     }), 200
 
@@ -658,7 +724,7 @@ def api_quota():
 
 
 # =========================================================
-# CHAT (quota-gated)
+# CHAT (quota-gated + strict auth gate)
 # =========================================================
 def _chat_handler():
     data = request.get_json() or {}
@@ -668,16 +734,18 @@ def _chat_handler():
     if not user_message:
         return jsonify({"success": False, "error": "Message cannot be empty"}), 400
 
-    # 1) Quota check — never call the AI provider when exhausted
-    if not quota_service._is_admin():
-        allowed, quota_payload = quota_service.check(data)
-        if not allowed:
-            return jsonify({
-                "success": False,
-                "error": quota_payload["error"],
-                "quota": quota_payload,
-            }), 429
-    else:
+    # 1) Strict auth gate — anonymous/unauthenticated users get 0 quota (HTTP 401)
+    token = get_bearer_token()
+    user = auth_service.verify_token(token) if token else None
+    if not user:
+        return jsonify({
+            "success": False,
+            "error": "Authentication required. Please log in or register to ask questions.",
+            "quota": {"remaining": 0, "limit": 0, "reset_at": None, "error": "Auth required"}
+        }), 401
+
+    # 2) Quota check — authenticated users get daily 3-question limit (UTC reset)
+    if quota_service._is_admin():
         quota_payload = {
             "remaining": quota_service.limit,
             "used": 0,
@@ -685,26 +753,33 @@ def _chat_handler():
             "reset_at": quota_service._next_utc_midnight(),
             "bypass": True,
         }
+    else:
+        allowed, quota_payload = quota_service.check(data)
+        if not allowed:
+            return jsonify({
+                "success": False,
+                "error": quota_payload["error"],
+                "quota": quota_payload,
+            }), 429
 
-    # 2) Load history from MongoDB
+    # 3) Load history from MongoDB
     history = auth_service.get_chat_history(session_id)
 
-    # 3) Ask AI
-    bot_reply = crypto_service.chat(user_message, history)
-
     # 4) RAG source citations for the frontend
-    metrics = crypto_service.get_btc_metrics()
+    metrics_list = crypto_service.get_all_metrics_for_message(user_message)
     sources = []
-    if metrics:
-        sources = [
-            f"CoinGecko — BTC/USD daily market data ({metrics['last_updated']})",
-            f"Technical indicators: RSI(14) {metrics['rsi']}, volatility {metrics['volatility']}%, support/resistance",
-        ]
+    if metrics_list:
+        coin_names = ", ".join(m["coin"].upper() for m in metrics_list)
+        sources.append(f"CoinGecko — {coin_names}/USD daily market data ({metrics_list[0]['last_updated']})")
+        indicators = "; ".join(
+            f"{m['coin'].upper()}: RSI(14) {m['rsi']}, volatility {m['volatility']}%"
+            for m in metrics_list
+        )
+        sources.append(f"Technical indicators: {indicators}")
         sources.append(f"Google Gemini analysis ({Config.MODEL_ID})")
 
     # 5) Consume one question and persist history
-    if not quota_service._is_admin():
-        quota_payload = quota_service.consume(data)
+    quota_payload = quota_service.consume(data)
 
     history.append({"role": "user", "content": user_message})
     history.append({"role": "assistant", "content": bot_reply})
@@ -743,10 +818,21 @@ def chat_history():
 # =========================================================
 @app.route("/metrics", methods=["GET"])
 def metrics():
-    m = crypto_service.get_btc_metrics()
+    coin = request.args.get("coin", "bitcoin").lower()
+    m = crypto_service.get_coin_metrics(coin)
     if not m:
-        return jsonify({"success": False, "error": "No data available"}), 503
+        return jsonify({"success": False, "error": f"No data available for {coin}"}), 503
     return jsonify({"success": True, "data": m}), 200
+
+
+@app.route("/metrics/all", methods=["GET"])
+def metrics_all():
+    results = {}
+    for coin_id in crypto_service.coin_dfs:
+        m = crypto_service.get_coin_metrics(coin_id)
+        if m:
+            results[coin_id] = m
+    return jsonify({"success": True, "data": results}), 200
 
 
 # =========================================================

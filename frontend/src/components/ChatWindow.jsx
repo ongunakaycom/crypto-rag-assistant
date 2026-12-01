@@ -35,7 +35,7 @@ const ChatWindow = ({ messages, isSending, onExamplePrompt }) => {
           </h1>
           <p className="tagline">
             An AI research terminal for crypto markets. Ask up to 3 questions per day —
-            every answer is grounded in live market data with retrievable sources.
+            every answer is grounded in live market data (BTC, ETH, SOL, AVAX, XRP…) with retrievable sources.
           </p>
           <div className="prompt-grid">
             {EXAMPLE_PROMPTS.map((p) => (
