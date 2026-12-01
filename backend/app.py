@@ -1,13 +1,11 @@
 import hashlib
+import math
 import os
 import re
 import uuid
 from datetime import datetime, timedelta
 
-import pandas as pd
 import requests
-import ta
-import google.generativeai as genai
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from dotenv import load_dotenv
@@ -21,10 +19,22 @@ load_dotenv()
 # CONFIG
 # =========================================================
 class Config:
-    GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
-    COINGECKO_API_KEY = os.getenv("COINGECKO_API")
-    MODEL_ID = "gemini-3.5-flash-lite"
-    PORT = int(os.getenv("PORT", 8080))
+    # Accept both naming schemes used across deployments.
+    GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+    COINGECKO_API_KEY = os.getenv("COINGECKO_API") or os.getenv("COINGECKO_API_KEY")
+
+    # Primary model + automatic fallbacks (tried in order on 404).
+    MODEL_ID = os.getenv("MODEL_ID", "gemini-2.5-flash")
+    MODEL_FALLBACKS = [
+        m.strip()
+        for m in os.getenv(
+            "MODEL_FALLBACKS",
+            "gemini-2.5-flash,gemini-2.0-flash,gemini-1.5-flash",
+        ).split(",")
+        if m.strip()
+    ]
+
+    PORT = int(os.getenv("PORT", "8080"))
 
     MONGO_URI = os.getenv("MONGO_URI")
     DB_NAME = os.getenv("DB_NAME", "crypto_db")
@@ -38,9 +48,10 @@ class Config:
 
 
 # =========================================================
-# CRYPTO SERVICE (Data + AI)
+# CRYPTO SERVICE (Data + AI) — pure Python, no pandas/ta
 # =========================================================
 class CryptoService:
+    # alias -> CoinGecko id
     COINGECKO_IDS = {
         "bitcoin": "bitcoin",
         "btc": "bitcoin",
@@ -60,33 +71,28 @@ class CryptoService:
         "dot": "polkadot",
     }
 
+    CACHE_TTL_SECONDS = 300
+    RETRY_INTERVAL_SECONDS = 90
+
     def __init__(self):
-        if Config.GOOGLE_API_KEY:
-            try:
-                genai.configure(api_key=Config.GOOGLE_API_KEY)
-                self.model = genai.GenerativeModel(
-                    model_name=Config.MODEL_ID,
-                    generation_config={
-                        "temperature": 0.7,
-                        "max_output_tokens": 800,
-                    },
-                )
-                print(f"[AI INIT] Gemini ({Config.MODEL_ID}) initialized successfully.")
-            except Exception as e:
-                self.model = None
-                print(f"[AI INIT ERROR] Gemini init failed: {e}")
-        else:
-            self.model = None
-            print("[AI INIT] No GOOGLE_API_KEY provided, AI disabled.")
-
-        print(f"[CG INIT] CoinGecko API key: {'present' if Config.COINGECKO_API_KEY else 'MISSING'}")
-
-        self.coin_dfs = {}   # coin_id -> pd.DataFrame
+        # cg_id -> list of [timestamp_ms, price]
+        self.coin_data = {}
         self.last_fetch = None
+        self.last_attempt = None
+
+        self.models = [Config.MODEL_ID] + [
+            m for m in Config.MODEL_FALLBACKS if m != Config.MODEL_ID
+        ]
+        self._working_model = None
+
+        print(f"[AI INIT] Gemini REST key: {'present' if Config.GOOGLE_API_KEY else 'MISSING'}")
+        print(f"[AI INIT] Model candidates: {', '.join(self.models)}")
+        print(f"[CG INIT] CoinGecko API key: {'present' if Config.COINGECKO_API_KEY else 'MISSING (free tier)'}")
+
         self._load_all_coin_data()
 
     # ------------------------------------------------------------------
-    # Data
+    # Market data
     # ------------------------------------------------------------------
     def _headers(self):
         headers = {"accept": "application/json"}
@@ -94,157 +100,265 @@ class CryptoService:
             headers["x-cg-demo-api-key"] = Config.COINGECKO_API_KEY
         return headers
 
-    def _load_coin_data(self, coin_id, cg_id):
+    def _load_coin_data(self, cg_id):
         try:
             url = f"https://api.coingecko.com/api/v3/coins/{cg_id}/market_chart"
             params = {"vs_currency": "usd", "days": "90", "interval": "daily"}
             resp = requests.get(url, params=params, headers=self._headers(), timeout=15)
 
             if resp.status_code == 429:
-                print(f"[DATA ERROR] CoinGecko 429 — rate limit exceeded for {coin_id}.")
+                print(f"[DATA ERROR] CoinGecko 429 — rate limit exceeded for {cg_id}.")
                 return None
             if resp.status_code == 401:
-                print(f"[DATA ERROR] CoinGecko 401 — invalid API key for {coin_id}.")
+                print(f"[DATA ERROR] CoinGecko 401 — invalid API key for {cg_id}.")
                 return None
 
             resp.raise_for_status()
             prices = resp.json().get("prices", [])
             if not prices:
-                print(f"[DATA ERROR] CoinGecko returned empty dataset for {coin_id}.")
+                print(f"[DATA ERROR] CoinGecko returned empty dataset for {cg_id}.")
                 return None
 
-            df = pd.DataFrame(prices, columns=["timestamp", "close"])
-            df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms")
-            df = df.set_index("timestamp").sort_index()
             print(
-                f"[DATA] CoinGecko loaded {coin_id}: {len(df)} rows "
-                f"({df.index[0].date()} -> {df.index[-1].date()}), "
-                f"latest price ${df['close'].iloc[-1]:,.2f}"
+                f"[DATA] CoinGecko loaded {cg_id}: {len(prices)} points, "
+                f"latest price ${prices[-1][1]:,.2f}"
             )
-            return df
+            return prices
         except Exception as e:
-            print(f"[DATA ERROR] CoinGecko fetch failed for {coin_id}: {e}")
+            print(f"[DATA ERROR] CoinGecko fetch failed for {cg_id}: {e}")
             return None
 
     def _load_all_coin_data(self):
         loaded = {}
-        for alias, cg_id in self.COINGECKO_IDS.items():
-            df = self._load_coin_data(alias, cg_id)
-            if df is not None:
-                loaded[alias] = df
-        self.coin_dfs = loaded
-        self.last_fetch = datetime.utcnow()
-        print(f"[DATA] Loaded {len(self.coin_dfs)} coin datasets.")
+        # One request per unique CoinGecko id (aliases share the same dataset).
+        for cg_id in dict.fromkeys(self.COINGECKO_IDS.values()):
+            data = self._load_coin_data(cg_id)
+            if data is not None:
+                loaded[cg_id] = data
+        if loaded:
+            self.coin_data = loaded
+        self.last_attempt = datetime.utcnow()
+        if loaded:
+            self.last_fetch = datetime.utcnow()
+        print(f"[DATA] Loaded {len(self.coin_data)} coin datasets.")
 
     def _refresh_if_stale(self):
+        now = datetime.utcnow()
         if self.last_fetch is None:
-            self._load_all_coin_data()
+            # Nothing loaded yet: retry, but throttle repeated failures.
+            if (
+                self.last_attempt is None
+                or (now - self.last_attempt).total_seconds() > self.RETRY_INTERVAL_SECONDS
+            ):
+                self._load_all_coin_data()
             return
-        age = (datetime.utcnow() - self.last_fetch).total_seconds()
-        if age > 300:
-            print(f"[DATA] Cache is {age:.0f}s old — refreshing...")
+        if (now - self.last_fetch).total_seconds() > self.CACHE_TTL_SECONDS:
+            print("[DATA] Cache is stale — refreshing...")
             self._load_all_coin_data()
+
+    # ------------------------------------------------------------------
+    # Pure-Python technical indicators
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _compute_rsi(prices, window=14):
+        """Wilder's RSI over a list of prices (newest last)."""
+        if len(prices) < window + 1:
+            return None
+        deltas = [prices[i] - prices[i - 1] for i in range(1, len(prices))]
+        gains = [max(d, 0.0) for d in deltas]
+        losses = [max(-d, 0.0) for d in deltas]
+
+        avg_gain = sum(gains[:window]) / window
+        avg_loss = sum(losses[:window]) / window
+
+        for i in range(window, len(deltas)):
+            avg_gain = (avg_gain * (window - 1) + gains[i]) / window
+            avg_loss = (avg_loss * (window - 1) + losses[i]) / window
+
+        if avg_loss == 0:
+            return 100.0
+        rs = avg_gain / avg_loss
+        return 100.0 - (100.0 / (1.0 + rs))
+
+    @staticmethod
+    def _compute_std(values):
+        if len(values) < 2:
+            return 0.0
+        mean = sum(values) / len(values)
+        var = sum((v - mean) ** 2 for v in values) / len(values)
+        return math.sqrt(var)
 
     # ------------------------------------------------------------------
     # Coin detection + metrics
     # ------------------------------------------------------------------
-    @staticmethod
-    def detect_coins(text):
-        """Return a list of detected coin aliases from the text."""
+    @classmethod
+    def detect_coin_ids(cls, text):
+        """Return a sorted list of CoinGecko ids detected in the text."""
         if not text:
-            return []
-        found = set()
+            return ["bitcoin"]
+        found = []
         text_lower = text.lower()
-        for alias in CryptoService.COINGECKO_IDS:
-            # Match whole words / common patterns
-            pattern = r"\b" + re.escape(alias) + r"\b"
-            if re.search(pattern, text_lower):
-                found.add(alias)
-        # Always include Bitcoin as default if no coin detected
-        if not found:
-            found.add("bitcoin")
-        return sorted(found)
+        for alias, cg_id in cls.COINGECKO_IDS.items():
+            if re.search(r"\b" + re.escape(alias) + r"\b", text_lower):
+                if cg_id not in found:
+                    found.append(cg_id)
+        return found or ["bitcoin"]
 
     def get_coin_metrics(self, coin_id):
-        """Return metrics dict for a given coin alias (e.g. 'bitcoin', 'eth')."""
+        """Return a metrics dict for a CoinGecko id or alias."""
         self._refresh_if_stale()
-        df = self.coin_dfs.get(coin_id)
-        if df is None or df.empty or len(df) < 14:
+
+        cg_id = self.COINGECKO_IDS.get(coin_id.lower(), coin_id.lower())
+        data = self.coin_data.get(cg_id)
+        if not data or len(data) < 14:
             return None
 
-        rsi = ta.momentum.RSIIndicator(close=df["close"], window=14).rsi().iloc[-1]
-        current_price = df["close"].iloc[-1]
+        closes = [p[1] for p in data]
+        current_price = closes[-1]
+
+        rsi = self._compute_rsi(closes, window=14)
 
         change_pct = (
-            ((current_price - df["close"].iloc[-2]) / df["close"].iloc[-2]) * 100
-            if len(df) >= 2 else 0.0
+            ((current_price - closes[-2]) / closes[-2]) * 100 if len(closes) >= 2 else 0.0
         )
 
         trend = "BULLISH" if change_pct > 0.5 else "BEARISH" if change_pct < -0.5 else "SIDEWAYS"
-        signal = "STRONG BUY" if rsi < 30 else "STRONG SELL" if rsi > 70 else "HOLD"
 
-        volatility = (
-            df["close"].iloc[-30:].pct_change().std() * 100
-            if len(df) >= 30 else df["close"].pct_change().std() * 100
-        )
-        recent = df["close"].iloc[-50:] if len(df) >= 50 else df["close"]
+        if rsi is None:
+            signal = "HOLD"
+        elif rsi < 30:
+            signal = "STRONG BUY"
+        elif rsi > 70:
+            signal = "STRONG SELL"
+        else:
+            signal = "HOLD"
+
+        recent_closes = closes[-30:] if len(closes) >= 30 else closes
+        returns = [
+            (recent_closes[i] - recent_closes[i - 1]) / recent_closes[i - 1]
+            for i in range(1, len(recent_closes))
+            if recent_closes[i - 1]
+        ]
+        volatility = self._compute_std(returns) * 100 if returns else 0.0
+
+        recent = closes[-50:] if len(closes) >= 50 else closes
+        last_ts_ms = data[-1][0]
+        last_updated = datetime.utcfromtimestamp(last_ts_ms / 1000).strftime("%Y-%m-%d")
 
         return {
-            "coin": coin_id,
+            "coin": cg_id,
             "price": round(float(current_price), 2),
-            "rsi": round(float(rsi), 2),
+            "rsi": round(float(rsi), 2) if rsi is not None else None,
             "trend": trend,
             "signal": signal,
             "change_24h": f"{change_pct:.2f}%",
             "volatility": round(float(volatility), 2),
-            "support": round(float(recent.min()), 2),
-            "resistance": round(float(recent.max()), 2),
-            "last_updated": str(df.index[-1].date()),
+            "support": round(float(min(recent)), 2),
+            "resistance": round(float(max(recent)), 2),
+            "last_updated": last_updated,
             "source": "CoinGecko (live)",
         }
 
     def get_all_metrics_for_message(self, user_message):
-        """Detect coins in message and return metrics for each."""
-        detected = self.detect_coins(user_message)
+        """Detect every coin mentioned and return metrics for each."""
         results = []
-        for coin_id in detected:
-            m = self.get_coin_metrics(coin_id)
+        for cg_id in self.detect_coin_ids(user_message):
+            m = self.get_coin_metrics(cg_id)
             if m:
                 results.append(m)
         return results
 
     # ------------------------------------------------------------------
-    # Chat (Gemini)
+    # Gemini (direct REST — no heavy SDK)
     # ------------------------------------------------------------------
+    def _call_gemini(self, prompt):
+        if not Config.GOOGLE_API_KEY:
+            return None
+
+        candidates = [self._working_model] if self._working_model else list(self.models)
+        last_error = None
+
+        for model in candidates:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+                resp = requests.post(
+                    url,
+                    headers={
+                        "Content-Type": "application/json",
+                        "x-goog-api-key": Config.GOOGLE_API_KEY,
+                    },
+                    json={
+                        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                        "generationConfig": {
+                            "temperature": 0.7,
+                            "maxOutputTokens": 800,
+                        },
+                    },
+                    timeout=45,
+                )
+
+                if resp.status_code == 404:
+                    last_error = f"{model}: model not found (404)"
+                    continue
+
+                if resp.status_code == 429:
+                    last_error = f"{model}: rate limited (429)"
+                    continue
+
+                resp.raise_for_status()
+                payload = resp.json()
+                text = "".join(
+                    part.get("text", "")
+                    for cand in payload.get("candidates", [])
+                    for part in cand.get("content", {}).get("parts", [])
+                ).strip()
+
+                if text:
+                    self._working_model = model
+                    return text
+
+                last_error = f"{model}: empty response"
+            except Exception as e:
+                last_error = f"{model}: {e}"
+                continue
+
+        print(f"[AI ERROR] Gemini call failed: {last_error}")
+        return None
+
     def chat(self, user_message, conversation_history=None):
-        if not self.model:
-            return "Sorry, the AI service is currently unavailable. Please try again later."
-
         metrics_list = self.get_all_metrics_for_message(user_message)
-        if not metrics_list:
-            return "I can't access market data right now. Please try again later."
 
-        # Build market data section for all detected coins
-        market_data_lines = []
-        for m in metrics_list:
-            market_data_lines.append(
-                f"\n{m['coin'].upper()} ({m['source']}):\n"
-                f"- Price: ${m['price']:,.2f}\n"
-                f"- RSI (14): {m['rsi']}\n"
-                f"- Trend: {m['trend']}\n"
-                f"- Signal: {m['signal']}\n"
-                f"- 24h Change: {m['change_24h']}\n"
-                f"- Volatility: {m['volatility']}%\n"
-                f"- Support: ${m['support']:,.2f}\n"
-                f"- Resistance: ${m['resistance']:,.2f}\n"
-                f"- Last update: {m['last_updated']}"
+        if metrics_list:
+            market_data_lines = []
+            for m in metrics_list:
+                market_data_lines.append(
+                    f"\n{m['coin'].upper()} ({m['source']}):\n"
+                    f"- Price: ${m['price']:,.2f}\n"
+                    f"- RSI (14): {m['rsi']}\n"
+                    f"- Trend: {m['trend']}\n"
+                    f"- Signal: {m['signal']}\n"
+                    f"- 24h Change: {m['change_24h']}\n"
+                    f"- Volatility: {m['volatility']}%\n"
+                    f"- Support: ${m['support']:,.2f}\n"
+                    f"- Resistance: ${m['resistance']:,.2f}\n"
+                    f"- Last update: {m['last_updated']}"
+                )
+            market_data_block = "".join(market_data_lines)
+            data_header = (
+                f"Current cryptocurrency market data "
+                f"({', '.join(m['coin'].upper() for m in metrics_list)} — CoinGecko live):"
             )
-        market_data_block = "".join(market_data_lines)
+        else:
+            market_data_block = (
+                "\nLive market data is temporarily unavailable. Answer from general knowledge "
+                "and clearly say that live data could not be fetched right now."
+            )
+            data_header = "Market data status:"
 
         system_prompt = f"""You are an experienced crypto market analyst and chat assistant named "Crypto Bot".
 Talk to users in a friendly, natural, helpful way — behave like ChatGPT or Gemini.
 
-Current cryptocurrency market data ({', '.join(m['coin'].upper() for m in metrics_list)} — {metrics_list[0]['source']}):{market_data_block}
+{data_header}{market_data_block}
 
 Rules:
 1. If the user greets you, greet back and ask how they are.
@@ -261,8 +375,8 @@ Rules:
         history_text = ""
         if conversation_history:
             for msg in conversation_history[-10:]:
-                role = "User" if msg["role"] == "user" else "Bot"
-                history_text += f"{role}: {msg['content']}\n"
+                role = "User" if msg.get("role") == "user" else "Bot"
+                history_text += f"{role}: {msg.get('content', '')}\n"
 
         full_prompt = (
             f"{system_prompt}\n\n"
@@ -270,12 +384,13 @@ Rules:
             f"--- New message ---\nUser: {user_message}\nBot:"
         )
 
-        try:
-            response = self.model.generate_content(full_prompt)
-            return response.text.strip()
-        except Exception as e:
-            print(f"[AI ERROR] Gemini: {e}")
-            return "Something went wrong. Could you try again?"
+        reply = self._call_gemini(full_prompt)
+        if reply:
+            return reply
+
+        if not Config.GOOGLE_API_KEY:
+            return "The AI service is not configured yet (missing GOOGLE_API_KEY)."
+        return "Something went wrong while contacting the AI provider. Please try again."
 
 
 # =========================================================
@@ -313,12 +428,13 @@ class AuthService:
 
     # ------------------------------------------------------------------
     def _public_user(self, user):
+        created = user.get("created_at")
         return {
             "id": user["_id"],
             "email": user["email"],
             "name": user.get("name", ""),
             "photoURL": user.get("photoURL"),
-            "created_at": user.get("created_at").isoformat() if user.get("created_at") else None,
+            "created_at": created.isoformat() if hasattr(created, "isoformat") else created,
         }
 
     # ------------------------------------------------------------------
@@ -409,7 +525,6 @@ class AuthService:
             return {"success": False, "error": "Güncellenecek alan yok"}, 400
 
         update["updated_at"] = datetime.utcnow()
-
         self.users.update_one({"_id": user_id}, {"$set": update})
 
         user = self.users.find_one({"_id": user_id})
@@ -501,8 +616,11 @@ class QuotaService:
         if user:
             return f"user:{user['_id']}"
         session_id = (data.get("session_id") or "").strip() if data else ""
-        ip = (request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-              or request.remote_addr or "unknown")
+        ip = (
+            request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+            or request.remote_addr
+            or "unknown"
+        )
         ua = (request.headers.get("User-Agent") or "")[:80]
         fingerprint = f"{session_id}|{ip}|{ua}"
         return "anon:" + hashlib.sha256(fingerprint.encode()).hexdigest()[:24]
@@ -526,10 +644,7 @@ class QuotaService:
         return 0, today
 
     def check(self, data):
-        """
-        Returns (allowed, payload). payload holds remaining/limit/reset_at,
-        plus 'error' when the quota is exhausted.
-        """
+        """Returns (allowed, payload) where payload has remaining/limit/reset_at."""
         client_key = self._client_key(data)
         used, _ = self.get_usage(client_key)
         remaining = max(0, self.limit - used)
@@ -550,15 +665,19 @@ class QuotaService:
 
         client_key = self._client_key(data)
         today = self._utc_today()
+
         if self.collection is not None:
-            # reset stale counters from previous days, then increment today's
+            # Reset stale counters from previous days, then increment today's.
             self.collection.update_one(
                 {"client_key": client_key, "date": {"$ne": today}},
                 {"$set": {"date": today, "count": 0}},
             )
             doc = self.collection.find_one_and_update(
                 {"client_key": client_key},
-                {"$inc": {"count": 1}, "$setOnInsert": {"created_at": datetime.utcnow()}},
+                {
+                    "$inc": {"count": 1},
+                    "$setOnInsert": {"date": today, "created_at": datetime.utcnow()},
+                },
                 upsert=True,
                 return_document=ReturnDocument.AFTER,
             )
@@ -584,21 +703,25 @@ class QuotaService:
 # =========================================================
 app = Flask(__name__)
 
+
 # ---------------------------------------------------------
-# CORS: localhost (dev) + Vercel production origin(s).
-# Sensitive headers are not needed; requests are JSON only.
+# CORS: localhost (dev) + Vercel production origin(s) +
+# any *.vercel.app preview deployment.
 # ---------------------------------------------------------
 def _build_cors_regex():
-    import re
     patterns = [r"https?://(localhost|127\.0\.0\.1)(:\d+)?"]
+    patterns.append(r"https://[a-z0-9\-]+\.vercel\.app")
     for origin in [o.strip() for o in Config.FRONTEND_URL.split(",") if o.strip()]:
         escaped = re.escape(origin.rstrip("/"))
-        # allow vercel preview deployments of the same domain
-        escaped = escaped.replace(r"\*", r"[a-z0-9\-]+")
         patterns.append(escaped)
     return "|".join(patterns)
 
-CORS(app, resources={r"/*": {"origins": _build_cors_regex()}}, methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"])
+
+CORS(
+    app,
+    resources={r"/*": {"origins": _build_cors_regex()}},
+    methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+)
 
 crypto_service = CryptoService()
 auth_service = AuthService()
@@ -623,16 +746,21 @@ def health_check():
     return jsonify({
         "status": "online",
         "message": "Crypto Chat Bot API is running",
-        "model": Config.MODEL_ID,
+        "model": crypto_service._working_model or Config.MODEL_ID,
         "coingecko_key": bool(Config.COINGECKO_API_KEY),
         "google_key": bool(Config.GOOGLE_API_KEY),
         "mongo_connected": auth_service.users is not None,
         "db_name": Config.DB_NAME,
-        "data_loaded": len(crypto_service.coin_dfs) > 0,
-        "coins_loaded": list(crypto_service.coin_dfs.keys()),
-        "rows": sum(len(df) for df in crypto_service.coin_dfs.values()),
+        "data_loaded": len(crypto_service.coin_data) > 0,
+        "coins_loaded": list(crypto_service.coin_data.keys()),
+        "rows": sum(len(d) for d in crypto_service.coin_data.values()),
         "last_fetch": crypto_service.last_fetch.isoformat() if crypto_service.last_fetch else None,
     }), 200
+
+
+@app.route("/health", methods=["GET"])
+def health():
+    return health_check()
 
 
 # =========================================================
@@ -640,7 +768,7 @@ def health_check():
 # =========================================================
 @app.route("/auth/signup", methods=["POST"])
 def auth_signup():
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
     email = (data.get("email") or "").strip()
     password = data.get("password") or ""
     name = data.get("name")
@@ -656,7 +784,7 @@ def auth_signup():
 
 @app.route("/auth/login", methods=["POST"])
 def auth_login():
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
     email = (data.get("email") or "").strip()
     password = data.get("password") or ""
 
@@ -678,8 +806,7 @@ def auth_me():
 
 @app.route("/auth/logout", methods=["POST"])
 def auth_logout():
-    data = request.get_json() or {}
-    token = data.get("token", "")
+    token = get_bearer_token() or (request.get_json(silent=True) or {}).get("token", "")
     result, status = auth_service.logout(token)
     return jsonify(result), status
 
@@ -691,11 +818,10 @@ def auth_profile():
     if not user:
         return jsonify({"success": False, "error": "Geçersiz veya süresi dolmuş token"}), 401
 
-    data = request.get_json() or {}
-    name = data.get("name")
-    photo_url = data.get("photoURL")
-
-    result, status = auth_service.update_profile(user["_id"], name, photo_url)
+    data = request.get_json(silent=True) or {}
+    result, status = auth_service.update_profile(
+        user["_id"], data.get("name"), data.get("photoURL")
+    )
     return jsonify(result), status
 
 
@@ -704,6 +830,18 @@ def auth_profile():
 # =========================================================
 @app.route("/api/quota", methods=["GET"])
 def api_quota():
+    # Strict auth gate: anonymous callers have zero quota.
+    token = get_bearer_token()
+    user = auth_service.verify_token(token) if token else None
+    if not user:
+        return jsonify({
+            "remaining": 0,
+            "used": 0,
+            "limit": 0,
+            "reset_at": quota_service._next_utc_midnight(),
+            "auth_required": True,
+        }), 200
+
     data = {"session_id": request.args.get("session_id", "")}
     if quota_service._is_admin():
         return jsonify({
@@ -713,6 +851,7 @@ def api_quota():
             "reset_at": quota_service._next_utc_midnight(),
             "bypass": True,
         }), 200
+
     client_key = quota_service._client_key(data)
     used, _ = quota_service.get_usage(client_key)
     return jsonify({
@@ -724,27 +863,27 @@ def api_quota():
 
 
 # =========================================================
-# CHAT (quota-gated + strict auth gate)
+# CHAT (strict auth gate + quota)
 # =========================================================
 def _chat_handler():
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
     user_message = (data.get("message") or "").strip()
     session_id = data.get("session_id", "default")
 
     if not user_message:
         return jsonify({"success": False, "error": "Message cannot be empty"}), 400
 
-    # 1) Strict auth gate — anonymous/unauthenticated users get 0 quota (HTTP 401)
+    # 1) Strict auth gate — anonymous/unauthenticated users get HTTP 401.
     token = get_bearer_token()
     user = auth_service.verify_token(token) if token else None
     if not user:
         return jsonify({
             "success": False,
             "error": "Authentication required. Please log in or register to ask questions.",
-            "quota": {"remaining": 0, "limit": 0, "reset_at": None, "error": "Auth required"}
+            "quota": {"remaining": 0, "limit": 0, "reset_at": None, "error": "Auth required"},
         }), 401
 
-    # 2) Quota check — authenticated users get daily 3-question limit (UTC reset)
+    # 2) Quota check — authenticated users get the daily limit (UTC reset).
     if quota_service._is_admin():
         quota_payload = {
             "remaining": quota_service.limit,
@@ -762,23 +901,26 @@ def _chat_handler():
                 "quota": quota_payload,
             }), 429
 
-    # 3) Load history from MongoDB
+    # 3) Load history from MongoDB.
     history = auth_service.get_chat_history(session_id)
 
-    # 4) RAG source citations for the frontend
+    # 4) RAG: detect every mentioned coin and build citations.
     metrics_list = crypto_service.get_all_metrics_for_message(user_message)
     sources = []
     if metrics_list:
         coin_names = ", ".join(m["coin"].upper() for m in metrics_list)
-        sources.append(f"CoinGecko — {coin_names}/USD daily market data ({metrics_list[0]['last_updated']})")
+        sources.append(
+            f"CoinGecko — {coin_names}/USD daily market data ({metrics_list[0]['last_updated']})"
+        )
         indicators = "; ".join(
             f"{m['coin'].upper()}: RSI(14) {m['rsi']}, volatility {m['volatility']}%"
             for m in metrics_list
         )
         sources.append(f"Technical indicators: {indicators}")
-        sources.append(f"Google Gemini analysis ({Config.MODEL_ID})")
+        sources.append(f"Google Gemini analysis ({crypto_service._working_model or Config.MODEL_ID})")
 
-    # 5) Consume one question and persist history
+    # 5) Generate the reply, then consume one question on success.
+    bot_reply = crypto_service.chat(user_message, history)
     quota_payload = quota_service.consume(data)
 
     history.append({"role": "user", "content": user_message})
@@ -814,11 +956,11 @@ def chat_history():
 
 
 # =========================================================
-# METRICS --
+# METRICS
 # =========================================================
 @app.route("/metrics", methods=["GET"])
 def metrics():
-    coin = request.args.get("coin", "bitcoin").lower()
+    coin = request.args.get("coin", "bitcoin")
     m = crypto_service.get_coin_metrics(coin)
     if not m:
         return jsonify({"success": False, "error": f"No data available for {coin}"}), 503
@@ -828,10 +970,10 @@ def metrics():
 @app.route("/metrics/all", methods=["GET"])
 def metrics_all():
     results = {}
-    for coin_id in crypto_service.coin_dfs:
-        m = crypto_service.get_coin_metrics(coin_id)
+    for cg_id in crypto_service.coin_data:
+        m = crypto_service.get_coin_metrics(cg_id)
         if m:
-            results[coin_id] = m
+            results[cg_id] = m
     return jsonify({"success": True, "data": results}), 200
 
 
@@ -840,7 +982,7 @@ def metrics_all():
 # =========================================================
 @app.route("/reset", methods=["POST"])
 def reset():
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
     session_id = data.get("session_id", "default")
     auth_service.clear_chat_history(session_id)
     return jsonify({"success": True, "message": "Conversation reset"}), 200

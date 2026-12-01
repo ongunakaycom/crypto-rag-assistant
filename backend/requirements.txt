@@ -6,13 +6,7 @@ gunicorn==22.0.0
 python-dotenv==1.0.1
 
 # === Database ===
-pymongo[srv]==4.8.0
+pymongo[srv]>=4.8,<5.0
 
-# === API & AI ===
+# === HTTP (CoinGecko + Gemini REST) ===
 requests==2.32.3
-google-generativeai==0.8.3
-
-# === Data & Technical Analysis ===
-pandas==2.2.2
-numpy==1.26.4
-ta==0.11.0
