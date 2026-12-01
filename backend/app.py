@@ -23,13 +23,16 @@ class Config:
     GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
     COINGECKO_API_KEY = os.getenv("COINGECKO_API") or os.getenv("COINGECKO_API_KEY")
 
-    # Primary model + automatic fallbacks (tried in order on 404).
-    MODEL_ID = os.getenv("MODEL_ID", "gemini-2.5-flash")
+    # Primary model + automatic fallbacks (tried in order on 404/429/5xx).
+    # NOTE: newer Gemini API keys no longer have access to the 1.5/2.5 family,
+    # so the defaults target currently-available models.
+    MODEL_ID = os.getenv("MODEL_ID", "gemini-3.5-flash-lite")
     MODEL_FALLBACKS = [
         m.strip()
         for m in os.getenv(
             "MODEL_FALLBACKS",
-            "gemini-2.5-flash,gemini-2.0-flash,gemini-1.5-flash",
+            "gemini-3.5-flash-lite,gemini-3.8-flash,gemini-flash-latest,"
+            "gemini-3.6-flash,gemini-3.7-flash",
         ).split(",")
         if m.strip()
     ]
@@ -74,9 +77,33 @@ class CryptoService:
     CACHE_TTL_SECONDS = 300
     RETRY_INTERVAL_SECONDS = 90
 
+    # Keyless fallback sources (CoinGecko's free API rate-limits cloud IPs).
+    KRAKEN_PAIRS = {
+        "bitcoin": "XBTUSD",
+        "ethereum": "ETHUSD",
+        "solana": "SOLUSD",
+        "avalanche-2": "AVAXUSD",
+        "ripple": "XRPUSD",
+        "cardano": "ADAUSD",
+        "dogecoin": "XDGUSD",
+        "polkadot": "DOTUSD",
+    }
+
+    COINBASE_PRODUCTS = {
+        "bitcoin": "BTC-USD",
+        "ethereum": "ETH-USD",
+        "solana": "SOL-USD",
+        "avalanche-2": "AVAX-USD",
+        "ripple": "XRP-USD",
+        "cardano": "ADA-USD",
+        "dogecoin": "DOGE-USD",
+        "polkadot": "DOT-USD",
+    }
+
     def __init__(self):
         # cg_id -> list of [timestamp_ms, price]
         self.coin_data = {}
+        self.sources = {}  # cg_id -> provider name
         self.last_fetch = None
         self.last_attempt = None
 
@@ -100,43 +127,108 @@ class CryptoService:
             headers["x-cg-demo-api-key"] = Config.COINGECKO_API_KEY
         return headers
 
-    def _load_coin_data(self, cg_id):
-        try:
-            url = f"https://api.coingecko.com/api/v3/coins/{cg_id}/market_chart"
-            params = {"vs_currency": "usd", "days": "90", "interval": "daily"}
-            resp = requests.get(url, params=params, headers=self._headers(), timeout=15)
+    def _load_from_coingecko(self, cg_id):
+        url = f"https://api.coingecko.com/api/v3/coins/{cg_id}/market_chart"
+        params = {"vs_currency": "usd", "days": "90", "interval": "daily"}
+        resp = requests.get(url, params=params, headers=self._headers(), timeout=15)
 
-            if resp.status_code == 429:
-                print(f"[DATA ERROR] CoinGecko 429 — rate limit exceeded for {cg_id}.")
-                return None
-            if resp.status_code == 401:
-                print(f"[DATA ERROR] CoinGecko 401 — invalid API key for {cg_id}.")
-                return None
-
-            resp.raise_for_status()
-            prices = resp.json().get("prices", [])
-            if not prices:
-                print(f"[DATA ERROR] CoinGecko returned empty dataset for {cg_id}.")
-                return None
-
-            print(
-                f"[DATA] CoinGecko loaded {cg_id}: {len(prices)} points, "
-                f"latest price ${prices[-1][1]:,.2f}"
-            )
-            return prices
-        except Exception as e:
-            print(f"[DATA ERROR] CoinGecko fetch failed for {cg_id}: {e}")
+        if resp.status_code == 429:
+            print(f"[DATA] CoinGecko 429 — rate limit exceeded for {cg_id}.")
             return None
+        if resp.status_code in (401, 403):
+            print(f"[DATA] CoinGecko {resp.status_code} — access denied for {cg_id}.")
+            return None
+
+        resp.raise_for_status()
+        prices = resp.json().get("prices", [])
+        if not prices:
+            print(f"[DATA] CoinGecko returned empty dataset for {cg_id}.")
+            return None
+        return [[int(p[0]), float(p[1])] for p in prices]
+
+    def _load_from_kraken(self, cg_id):
+        pair = self.KRAKEN_PAIRS.get(cg_id)
+        if not pair:
+            return None
+        resp = requests.get(
+            "https://api.kraken.com/0/public/OHLC",
+            params={"pair": pair, "interval": 1440},
+            timeout=15,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        if payload.get("error"):
+            print(f"[DATA] Kraken error for {pair}: {payload['error']}")
+            return None
+        rows = None
+        for key, value in payload.get("result", {}).items():
+            if key != "last" and isinstance(value, list) and value:
+                rows = value
+                break
+        if not rows:
+            return None
+        # [time, open, high, low, close, vwap, volume, count]
+        data = [[int(r[0]) * 1000, float(r[4])] for r in rows if len(r) >= 5]
+        return data[-90:] if len(data) > 90 else data
+
+    def _load_from_coinbase(self, cg_id):
+        product = self.COINBASE_PRODUCTS.get(cg_id)
+        if not product:
+            return None
+        resp = requests.get(
+            f"https://api.exchange.coinbase.com/products/{product}/candles",
+            params={"granularity": 86400},
+            headers={"accept": "application/json"},
+            timeout=15,
+        )
+        resp.raise_for_status()
+        rows = resp.json()
+        # [[time, low, high, open, close, volume], ...] newest first
+        data = [[int(r[0]) * 1000, float(r[4])] for r in rows if len(r) >= 5]
+        data.sort(key=lambda x: x[0])
+        return data[-90:] if len(data) > 90 else data
+
+    def _load_coin_data(self, cg_id):
+        """Try every configured source until one returns usable data."""
+        if Config.COINGECKO_API_KEY:
+            order = ["coingecko", "kraken", "coinbase"]
+        else:
+            order = ["kraken", "coinbase", "coingecko"]
+
+        for source in order:
+            try:
+                if source == "coingecko":
+                    data = self._load_from_coingecko(cg_id)
+                elif source == "kraken":
+                    data = self._load_from_kraken(cg_id)
+                else:
+                    data = self._load_from_coinbase(cg_id)
+            except Exception as e:
+                print(f"[DATA] {source} failed for {cg_id}: {e}")
+                data = None
+
+            if data and len(data) >= 14:
+                print(
+                    f"[DATA] {cg_id}: {len(data)} points from {source}, "
+                    f"latest price ${data[-1][1]:,.2f}"
+                )
+                return data, source
+
+        print(f"[DATA ERROR] All market data sources failed for {cg_id}.")
+        return None, None
 
     def _load_all_coin_data(self):
         loaded = {}
+        sources = {}
         # One request per unique CoinGecko id (aliases share the same dataset).
         for cg_id in dict.fromkeys(self.COINGECKO_IDS.values()):
-            data = self._load_coin_data(cg_id)
+            data, source = self._load_coin_data(cg_id)
             if data is not None:
                 loaded[cg_id] = data
+                sources[cg_id] = source
         if loaded:
             self.coin_data = loaded
+            self.sources = sources
         self.last_attempt = datetime.utcnow()
         if loaded:
             self.last_fetch = datetime.utcnow()
@@ -245,6 +337,13 @@ class CryptoService:
         last_ts_ms = data[-1][0]
         last_updated = datetime.utcfromtimestamp(last_ts_ms / 1000).strftime("%Y-%m-%d")
 
+        provider_key = self.sources.get(cg_id, "market data")
+        provider_name = {
+            "coingecko": "CoinGecko",
+            "kraken": "Kraken",
+            "coinbase": "Coinbase",
+        }.get(provider_key, provider_key.title())
+
         return {
             "coin": cg_id,
             "price": round(float(current_price), 2),
@@ -256,7 +355,7 @@ class CryptoService:
             "support": round(float(min(recent)), 2),
             "resistance": round(float(max(recent)), 2),
             "last_updated": last_updated,
-            "source": "CoinGecko (live)",
+            "source": f"{provider_name} (live)",
         }
 
     def get_all_metrics_for_message(self, user_message):
@@ -346,7 +445,7 @@ class CryptoService:
             market_data_block = "".join(market_data_lines)
             data_header = (
                 f"Current cryptocurrency market data "
-                f"({', '.join(m['coin'].upper() for m in metrics_list)} — CoinGecko live):"
+                f"({', '.join(m['coin'].upper() for m in metrics_list)} — live market data):"
             )
         else:
             market_data_block = (
@@ -753,6 +852,7 @@ def health_check():
         "db_name": Config.DB_NAME,
         "data_loaded": len(crypto_service.coin_data) > 0,
         "coins_loaded": list(crypto_service.coin_data.keys()),
+        "data_sources": crypto_service.sources,
         "rows": sum(len(d) for d in crypto_service.coin_data.values()),
         "last_fetch": crypto_service.last_fetch.isoformat() if crypto_service.last_fetch else None,
     }), 200
@@ -909,8 +1009,9 @@ def _chat_handler():
     sources = []
     if metrics_list:
         coin_names = ", ".join(m["coin"].upper() for m in metrics_list)
+        provider = ", ".join(sorted({m["source"].replace(" (live)", "") for m in metrics_list}))
         sources.append(
-            f"CoinGecko — {coin_names}/USD daily market data ({metrics_list[0]['last_updated']})"
+            f"{provider} — {coin_names}/USD daily market data ({metrics_list[0]['last_updated']})"
         )
         indicators = "; ".join(
             f"{m['coin'].upper()}: RSI(14) {m['rsi']}, volatility {m['volatility']}%"
