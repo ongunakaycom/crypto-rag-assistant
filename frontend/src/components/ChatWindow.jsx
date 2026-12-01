@@ -28,7 +28,7 @@ const ChatWindow = ({ messages, isSending, onExamplePrompt }) => {
       {isEmpty && (
         <div className="empty-state">
           <div className="boot-line">
-            <span className="ok">[OK]</span> NODE LINKED // MARKET DATA FEED: COINGECKO // MODEL: DEEPSEEK
+            <span className="ok">[OK]</span> NODE LINKED // MARKET DATA: COINGECKO / KRAKEN / COINBASE // MODEL: GEMINI
           </div>
           <h1>
             Crypto <span className="glow">RAG</span> Assistant

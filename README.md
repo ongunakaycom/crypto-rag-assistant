@@ -32,27 +32,33 @@ flowchart LR
     end
 
     subgraph Backend["backend/ — Flask (Render)"]
+        AUTH[AuthService<br/>MongoDB sessions]
         Q[QuotaService<br/>3 questions / day]
         CS[CryptoService<br/>market data + indicators]
-        AI[LLM provider<br/>Gemini / DeepSeek]
-        DB[(MongoDB<br/>optional)]
+        AI[LLM provider<br/>Google Gemini]
+        DB[(MongoDB<br/>required)]
     end
 
     CG[CoinGecko API]
+    KR[Kraken / Coinbase<br/>keyless fallback]
 
-    UI -- "POST /api/chat" --> Q
+    UI -- "POST /api/chat" --> AUTH
     UI -- "GET /api/quota" --> Q
+    AUTH -. "HTTP 401 if anonymous" .-> UI
+    AUTH -- "verified user" --> Q
     Q -- "quota ok" --> CS
     Q -- "HTTP 429 when 0 left" --> UI
     CS -- "OHLCV + indicators" --> AI
     CS <--> CG
+    CS <-. "fallback" .-> KR
     Q <-. "durable counters" .-> DB
+    AUTH <-. "users + sessions" .-> DB
     AI --> CS --> Q --> UI
 ```
 
 ### Request flow
 
-`frontend` → `POST /api/chat {message, session_id}` → **quota check** (never calls the LLM when exhausted) → market data fetch → indicator computation → LLM completion → response with `sources[]` for citation nodes → `quota{remaining, limit, reset_at}` returned to update the UI cells.
+`frontend` → `POST /api/chat {message, session_id}` → **auth gate** (`HTTP 401` for anonymous) → **quota check** (never calls the LLM when exhausted) → market data fetch (CoinGecko → Kraken → Coinbase) → indicator computation → LLM completion → response with `sources[]` for citation nodes → `quota{remaining, limit, reset_at}` returned to update the UI cells.
 
 ## Monorepo layout
 

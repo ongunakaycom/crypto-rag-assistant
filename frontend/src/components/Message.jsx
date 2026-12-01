@@ -30,7 +30,7 @@ const Message = ({ message }) => {
   return (
     <div className={`msg ${message.sender === 'user' ? 'user' : 'bot'}`}>
       <div className="msg-role">
-        {message.sender === 'user' ? '> YOU' : '> CRYPTO_RAG [DEEPSEEK]'}
+        {message.sender === 'user' ? '> YOU' : '> CRYPTO_RAG [GEMINI]'}
       </div>
       <div className="msg-body">{renderBody(message.text)}</div>
 

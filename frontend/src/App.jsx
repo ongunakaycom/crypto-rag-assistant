@@ -10,7 +10,7 @@ const nextId = () => `m-${Date.now()}-${msgCounter++}`;
 // ---------------------------------------------------------------------------
 // Auth form — Matrix themed Login / Register gate
 // ---------------------------------------------------------------------------
-const AuthForm = ({ mode, onAuth }) => {
+const AuthForm = ({ mode, onAuth, onModeChange }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -102,7 +102,13 @@ const AuthForm = ({ mode, onAuth }) => {
 
           <div className="auth-toggle">
             {isRegister ? 'Already have credentials? ' : 'No account yet? '}
-            <button type="button" className="auth-link" onClick={() => onAuth(null)}>{isRegister ? 'LOGIN' : 'REGISTER'}</button>
+            <button
+              type="button"
+              className="auth-link"
+              onClick={() => onModeChange(isRegister ? 'login' : 'register')}
+            >
+              {isRegister ? 'LOGIN' : 'REGISTER'}
+            </button>
           </div>
         </form>
 
@@ -260,7 +266,7 @@ export default function App() {
       <>
         <MatrixRain />
         <div className="matrix-grid" aria-hidden="true" />
-        <AuthForm mode={authMode || 'login'} onAuth={handleAuth} />
+        <AuthForm mode={authMode || 'login'} onAuth={handleAuth} onModeChange={setAuthMode} />
       </>
     );
   }
