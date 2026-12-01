@@ -1,0 +1,18 @@
+# === Web Framework & Server ===
+Flask==3.0.3
+Werkzeug==3.0.3
+flask-cors==4.0.1
+gunicorn==22.0.0
+python-dotenv==1.0.1
+
+# === Database ===
+pymongo[srv]==4.8.0
+
+# === API & AI ===
+requests==2.32.3
+google-generativeai==0.8.3
+
+# === Data & Technical Analysis ===
+pandas==2.2.2
+numpy==1.26.4
+ta==0.11.0

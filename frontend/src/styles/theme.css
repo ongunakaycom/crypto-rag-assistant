@@ -1,0 +1,578 @@
+/* ============================================================
+   CRYPTO MATRIX — Design Tokens
+   ============================================================ */
+:root {
+  /* Surfaces */
+  --void: #050807;               /* Deep Matrix Void — app background */
+  --slate: #0B1210;              /* Encrypted Slate — panels & message cards */
+  --glass: rgba(13, 25, 21, 0.82); /* Cipher Glass — elevated surfaces/input */
+  --glass-blur: blur(14px);
+
+  /* Grid & borders */
+  --hairline: #142923;           /* Grid Hairlines */
+  --hairline-hover: #00FF66;     /* Hover / active — neon glow */
+
+  /* Accents */
+  --phosphor: #00FF66;           /* Matrix Phosphor Green */
+  --phosphor-dim: rgba(0, 255, 102, 0.14);
+  --amber: #FFB800;              /* Block Hash Amber */
+  --amber-dim: rgba(255, 184, 0, 0.12);
+
+  /* Text */
+  --text-primary: #E6F4EE;
+  --text-hash: #6B8E82;
+
+  /* Typography */
+  --font-mono: 'JetBrains Mono', 'Space Mono', ui-monospace, monospace;
+  --font-body: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+}
+
+/* ============================================================
+   Base
+   ============================================================ */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--void);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--phosphor-dim);
+  color: var(--phosphor);
+}
+
+/* Faint digital coordinate grid over the void */
+.matrix-grid {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(var(--hairline) 1px, transparent 1px),
+    linear-gradient(90deg, var(--hairline) 1px, transparent 1px);
+  background-size: 56px 56px;
+  opacity: 0.16;
+  mask-image: radial-gradient(ellipse at 50% 40%, black 30%, transparent 85%);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 40%, black 30%, transparent 85%);
+}
+
+/* ============================================================
+   Layout
+   ============================================================ */
+.terminal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+.terminal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 4px 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.terminal-header .brand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-family: var(--font-mono);
+}
+
+.terminal-header .brand .title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-primary);
+}
+
+.terminal-header .brand .title .caret {
+  color: var(--phosphor);
+  text-shadow: 0 0 10px rgba(0, 255, 102, 0.6);
+  animation: caret-blink 1.1s step-end infinite;
+}
+
+@keyframes caret-blink {
+  50% { opacity: 0; }
+}
+
+.terminal-header .brand .sub {
+  font-size: 0.68rem;
+  color: var(--text-hash);
+  letter-spacing: 0.14em;
+}
+
+.terminal-header .status-chip {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--phosphor);
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  padding: 4px 10px;
+  letter-spacing: 0.1em;
+  background: var(--slate);
+  white-space: nowrap;
+}
+
+.terminal-header .status-chip.warn {
+  color: var(--amber);
+}
+
+/* ============================================================
+   Message stream
+   ============================================================ */
+.stream {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
+}
+
+.stream::-webkit-scrollbar {
+  width: 8px;
+}
+
+.stream::-webkit-scrollbar-thumb {
+  background: var(--hairline);
+  border-radius: 4px;
+}
+
+.msg {
+  max-width: 82%;
+  margin-bottom: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--slate);
+  padding: 12px 16px;
+  animation: msg-in 0.22s ease-out;
+}
+
+@keyframes msg-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.msg.user {
+  margin-left: auto;
+  border-color: rgba(0, 255, 102, 0.25);
+}
+
+.msg .msg-role {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+  color: var(--text-hash);
+}
+
+.msg.bot .msg-role {
+  color: var(--phosphor);
+}
+
+.msg.user .msg-role {
+  color: var(--text-hash);
+}
+
+.msg .msg-body {
+  font-size: 0.95rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  color: var(--text-primary);
+}
+
+.msg .msg-meta {
+  margin-top: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--text-hash);
+  letter-spacing: 0.08em;
+}
+
+/* ============================================================
+   RAG source nodes — [SRC_01 // DOC_REF]
+   ============================================================ */
+.rag-nodes {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rag-node {
+  border-left: 2px solid var(--phosphor);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-radius: 0 6px 6px 0;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.rag-node summary {
+  cursor: pointer;
+  padding: 7px 12px;
+  color: var(--text-hash);
+  letter-spacing: 0.04em;
+  user-select: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rag-node summary::-webkit-details-marker {
+  display: none;
+}
+
+.rag-node summary::before {
+  content: '▸';
+  color: var(--phosphor);
+  transition: transform 0.15s ease;
+}
+
+.rag-node[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.rag-node summary:hover {
+  color: var(--phosphor);
+}
+
+.rag-node .rag-node-body {
+  padding: 2px 12px 9px 26px;
+  color: var(--text-primary);
+  white-space: normal;
+  line-height: 1.5;
+}
+
+/* ============================================================
+   Empty state — example prompt cards
+   ============================================================ */
+.empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px 8px;
+  text-align: center;
+}
+
+.empty-state .boot-line {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-hash);
+  letter-spacing: 0.06em;
+}
+
+.empty-state .boot-line .ok {
+  color: var(--phosphor);
+}
+
+.empty-state h1 {
+  font-family: var(--font-body);
+  font-size: 1.5rem;
+  font-weight: 600;
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.empty-state h1 .glow {
+  color: var(--phosphor);
+  text-shadow: 0 0 18px rgba(0, 255, 102, 0.45);
+}
+
+.empty-state p.tagline {
+  margin: 0;
+  max-width: 460px;
+  font-size: 0.9rem;
+  color: var(--text-hash);
+  line-height: 1.6;
+}
+
+.prompt-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+  max-width: 560px;
+  margin-top: 8px;
+}
+
+.prompt-card {
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--text-hash);
+  background: var(--slate);
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.prompt-card .prompt-tag {
+  display: block;
+  color: var(--phosphor);
+  font-size: 0.62rem;
+  letter-spacing: 0.16em;
+  margin-bottom: 5px;
+  text-transform: uppercase;
+}
+
+.prompt-card:hover {
+  border-color: var(--hairline-hover);
+  color: var(--text-primary);
+  box-shadow: 0 0 18px rgba(0, 255, 102, 0.12);
+}
+
+@media (max-width: 560px) {
+  .prompt-grid {
+    grid-template-columns: 1fr;
+  }
+  .msg {
+    max-width: 100%;
+  }
+}
+
+/* ============================================================
+   Terminal status line (while generating)
+   ============================================================ */
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--phosphor);
+  padding: 10px 4px 2px;
+  letter-spacing: 0.05em;
+}
+
+.status-line .spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--hairline);
+  border-top-color: var(--phosphor);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.status-line .progress-track {
+  flex: 1;
+  height: 2px;
+  background: var(--hairline);
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.status-line .progress-track .progress-bar {
+  height: 100%;
+  width: 35%;
+  background: var(--phosphor);
+  box-shadow: 0 0 10px rgba(0, 255, 102, 0.7);
+  animation: scan 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes scan {
+  from { margin-left: 0; }
+  to { margin-left: 65%; }
+}
+
+/* ============================================================
+   Input dock — quota cells + composer
+   ============================================================ */
+.dock {
+  padding: 8px 0 20px;
+  border-top: 1px solid var(--hairline);
+}
+
+.quota-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 2px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  color: var(--text-hash);
+}
+
+.quota-cells {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quota-cell {
+  width: 22px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--phosphor);
+  box-shadow: 0 0 8px rgba(0, 255, 102, 0.5);
+  transition: background 0.25s ease, box-shadow 0.25s ease;
+}
+
+.quota-cell.empty {
+  background: var(--hairline);
+  box-shadow: none;
+}
+
+.composer {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  padding: 6px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.composer:focus-within {
+  border-color: var(--hairline-hover);
+  box-shadow: 0 0 22px rgba(0, 255, 102, 0.1);
+}
+
+.composer.locked {
+  border-color: rgba(255, 184, 0, 0.55);
+}
+
+.composer textarea {
+  flex: 1;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  padding: 8px 10px;
+  max-height: 140px;
+}
+
+.composer textarea::placeholder {
+  color: var(--text-hash);
+}
+
+.composer textarea:disabled {
+  cursor: not-allowed;
+}
+
+.send-btn {
+  border: 1px solid var(--hairline);
+  background: var(--phosphor-dim);
+  color: var(--phosphor);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  border-radius: 6px;
+  padding: 0 18px;
+  cursor: pointer;
+  transition: background 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+  white-space: nowrap;
+}
+
+.send-btn:hover:not(:disabled) {
+  background: rgba(0, 255, 102, 0.24);
+  box-shadow: 0 0 16px rgba(0, 255, 102, 0.3);
+}
+
+.send-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.dock .hint {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--text-hash);
+  letter-spacing: 0.08em;
+  padding: 8px 4px 0;
+}
+
+/* ============================================================
+   Quota exhausted — amber countdown panel
+   ============================================================ */
+.quota-alert {
+  margin-top: 10px;
+  border: 1px solid var(--amber);
+  border-radius: 8px;
+  background: var(--amber-dim);
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--font-mono);
+  animation: alert-in 0.25s ease-out;
+}
+
+@keyframes alert-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.quota-alert .alert-icon {
+  font-size: 1rem;
+  color: var(--amber);
+}
+
+.quota-alert .alert-text {
+  font-size: 0.76rem;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.quota-alert .countdown {
+  margin-left: auto;
+  text-align: right;
+  color: var(--amber);
+  font-size: 0.86rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-shadow: 0 0 12px rgba(255, 184, 0, 0.4);
+  white-space: nowrap;
+}
+
+.quota-alert .countdown .countdown-label {
+  display: block;
+  font-size: 0.6rem;
+  font-weight: 400;
+  color: var(--text-hash);
+  letter-spacing: 0.16em;
+}

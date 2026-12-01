@@ -1,2 +1,139 @@
-# crypto-rag-assistant
-A Retrieval-Augmented Generation (RAG) bot for querying crypto whitepapers, DeFi protocols, and real-time blockchain documentation with high accuracy.
+# Crypto RAG Assistant
+
+An AI-powered **crypto research terminal** — ask up to **3 questions per day** (free tier) and get answers grounded in live Bitcoin market data, with retrievable RAG source nodes and a **Crypto Matrix** terminal UI.
+
+> ⚠ Not financial advice. Answers are AI-generated from live market indicators.
+
+---
+
+## Features
+
+- **RAG-grounded chat** — a Flask backend injects live BTC/USD market data (CoinGecko) and computed technical indicators (RSI, volatility, support/resistance) into every prompt before the LLM answers.
+- **Daily 3-question quota (free tier)** — enforced *server-side* before any LLM provider call. `HTTP 429` when exhausted, with a live `RESET IN HH:MM:SS` countdown in the UI.
+- **Crypto Matrix UI** — phosphor-green terminal interface with an animated cryptographic matrix rain, quota energy cells `[ QUOTA: 3/3 BLOCKS ]`, expandable `[SRC_01 // DOC_REF]` citation nodes, and a streaming status line.
+- **Auth optional** — works fully without a database; MongoDB is used only when configured (user accounts, sessions, chat history, durable quota counters).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Frontend["frontend/ — Vite + React (Vercel)"]
+        UI[Matrix Terminal UI]
+    end
+
+    subgraph Backend["backend/ — Flask (Render)"]
+        Q[QuotaService<br/>3 questions / day]
+        CS[CryptoService<br/>market data + indicators]
+        AI[LLM provider<br/>Gemini / DeepSeek]
+        DB[(MongoDB<br/>optional)]
+    end
+
+    CG[CoinGecko API]
+
+    UI -- "POST /api/chat" --> Q
+    UI -- "GET /api/quota" --> Q
+    Q -- "quota ok" --> CS
+    Q -- "HTTP 429 when 0 left" --> UI
+    CS -- "OHLCV + indicators" --> AI
+    CS <--> CG
+    Q <-. "durable counters" .-> DB
+    AI --> CS --> Q --> UI
+```
+
+### Request flow
+
+`frontend` → `POST /api/chat {message, session_id}` → **quota check** (never calls the LLM when exhausted) → market data fetch → indicator computation → LLM completion → response with `sources[]` for citation nodes → `quota{remaining, limit, reset_at}` returned to update the UI cells.
+
+## Monorepo layout
+
+```text
+crypto-rag-assistant/
+├── backend/                  # Flask API (Render)
+│   ├── app.py                # API + CryptoService + QuotaService + AuthService
+│   ├── requirements.txt
+│   ├── Procfile              # gunicorn entry for Render
+│   └── .env.example
+└── frontend/                 # Vite + React SPA (Vercel)
+    ├── src/
+    │   ├── App.jsx           # terminal shell, quota state
+    │   ├── components/       # MatrixRain, ChatWindow, Message, ChatInput
+    │   ├── lib/              # api client, constants
+    │   └── styles/theme.css  # Crypto Matrix design tokens
+    ├── index.html
+    └── .env.example
+```
+
+## The quota system
+
+| Aspect | Behavior |
+|---|---|
+| Limit | `DAILY_QUESTION_LIMIT` env var (default **3**) |
+| Identity | Authenticated user id, else `session_id` + IP + user-agent fingerprint |
+| Reset | Daily at **00:00 UTC** |
+| Enforcement | Server-side, **before** the LLM provider is called |
+| Exhausted | `HTTP 429` with `{ remaining: 0, limit, reset_at }` |
+| Inspection | `GET /api/quota` → `{ remaining, limit, reset_at }` |
+| Persistence | MongoDB `quotas` collection when configured; in-memory fallback |
+| Demo bypass | `X-Admin-Key: $ADMIN_BYPASS_KEY` header (optional, testing only) |
+
+## API reference
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/` | Health check (model, keys present, data freshness) |
+| `GET` | `/api/quota` | Current client's remaining daily questions |
+| `POST` | `/api/chat` | Ask a question — quota-gated, returns `reply` + `sources` + `quota` |
+| `GET` | `/metrics` | Latest computed BTC indicators |
+| `POST` | `/auth/signup` `/auth/login` `/auth/logout` | Optional MongoDB-backed auth |
+| `GET` | `/chat/history` | Chat history for a session (MongoDB) |
+
+## Local development
+
+### Backend
+
+```bash
+cd backend
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env                                # fill in your keys
+python app.py                                       # http://localhost:8080
+```
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+cp .env.example .env                                # VITE_API_URL=http://localhost:8080
+npm run dev                                         # http://localhost:5173
+```
+
+## Deployment
+
+### Backend → Render
+
+1. Create a **Web Service** from this repo, root directory `backend`.
+2. Environment: **Python 3**, build command `pip install -r requirements.txt`,
+   start command `gunicorn app:app --bind 0.0.0.0:$PORT` (see `Procfile`).
+3. Add environment variables: `GOOGLE_API_KEY`, `COINGECKO_API` (optional),
+   `MONGO_URI` / `DB_NAME` (optional), `FRONTEND_URL=https://<your-app>.vercel.app`,
+   `DAILY_QUESTION_LIMIT=3`.
+4. Render injects `$PORT` automatically — the app binds to it dynamically.
+
+### Frontend → Vercel
+
+1. Create a project from this repo, root directory `frontend`
+   (Vite is auto-detected; output dir `dist`).
+2. Add environment variable `VITE_API_URL=https://<your-backend>.onrender.com`.
+3. Deploy. CORS on the backend allow-lists `localhost:*` and `FRONTEND_URL`.
+
+## Security
+
+- All secrets are read from environment variables (`os.getenv` / `import.meta.env`).
+- `.env` files are git-ignored; `.env.example` documents every variable.
+- The public repo contains **no** hardcoded API keys or tokens.
+- Rate limiting protects the paid LLM provider from abuse on the free tier.
+
+## License
+
+See [LICENSE](LICENSE).

@@ -1,0 +1,765 @@
+import hashlib
+import os
+import uuid
+from datetime import datetime, timedelta
+
+import pandas as pd
+import requests
+import ta
+import google.generativeai as genai
+from flask import Flask, request, jsonify
+from flask_cors import CORS
+from dotenv import load_dotenv
+from pymongo import MongoClient
+from werkzeug.security import generate_password_hash, check_password_hash
+
+load_dotenv()
+
+
+# =========================================================
+# CONFIG
+# =========================================================
+class Config:
+    GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
+    COINGECKO_API_KEY = os.getenv("COINGECKO_API")
+    MODEL_ID = "gemini-3.5-flash-lite"
+    PORT = int(os.getenv("PORT", 8080))
+
+    MONGO_URI = os.getenv("MONGO_URI")
+    DB_NAME = os.getenv("DB_NAME", "crypto_db")
+
+    # --- CORS: production frontend (Vercel) origin, comma separated ---
+    FRONTEND_URL = os.getenv("FRONTEND_URL", "")
+
+    # --- Free tier quota ---
+    DAILY_QUESTION_LIMIT = int(os.getenv("DAILY_QUESTION_LIMIT", "3"))
+    ADMIN_BYPASS_KEY = os.getenv("ADMIN_BYPASS_KEY")
+
+
+# =========================================================
+# CRYPTO SERVICE (Data + AI)
+# =========================================================
+class CryptoService:
+    def __init__(self):
+        if Config.GOOGLE_API_KEY:
+            try:
+                genai.configure(api_key=Config.GOOGLE_API_KEY)
+                self.model = genai.GenerativeModel(
+                    model_name=Config.MODEL_ID,
+                    generation_config={
+                        "temperature": 0.7,
+                        "max_output_tokens": 800,
+                    },
+                )
+                print(f"[AI INIT] Gemini ({Config.MODEL_ID}) initialized successfully.")
+            except Exception as e:
+                self.model = None
+                print(f"[AI INIT ERROR] Gemini init failed: {e}")
+        else:
+            self.model = None
+            print("[AI INIT] No GOOGLE_API_KEY provided, AI disabled.")
+
+        print(f"[CG INIT] CoinGecko API key: {'present' if Config.COINGECKO_API_KEY else 'MISSING'}")
+
+        self.btc_df = None
+        self.last_fetch = None
+        self._load_bitcoin_data()
+
+    # ------------------------------------------------------------------
+    # Data
+    # ------------------------------------------------------------------
+    def _headers(self):
+        headers = {"accept": "application/json"}
+        if Config.COINGECKO_API_KEY:
+            headers["x-cg-demo-api-key"] = Config.COINGECKO_API_KEY
+        return headers
+
+    def _load_bitcoin_data(self):
+        try:
+            url = "https://api.coingecko.com/api/v3/coins/bitcoin/market_chart"
+            params = {"vs_currency": "usd", "days": "90", "interval": "daily"}
+            resp = requests.get(url, params=params, headers=self._headers(), timeout=15)
+
+            if resp.status_code == 401:
+                print("[DATA ERROR] CoinGecko 401 — invalid API key.")
+                return
+            if resp.status_code == 429:
+                print("[DATA ERROR] CoinGecko 429 — rate limit exceeded.")
+                return
+
+            resp.raise_for_status()
+            prices = resp.json().get("prices", [])
+            if not prices:
+                print("[DATA ERROR] CoinGecko returned empty dataset.")
+                return
+
+            df = pd.DataFrame(prices, columns=["timestamp", "close"])
+            df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms")
+            df = df.set_index("timestamp").sort_index()
+
+            self.btc_df = df
+            self.last_fetch = datetime.utcnow()
+            print(
+                f"[DATA] CoinGecko loaded: {len(df)} rows "
+                f"({df.index[0].date()} -> {df.index[-1].date()}), "
+                f"latest price ${df['close'].iloc[-1]:,.2f}"
+            )
+        except Exception as e:
+            print(f"[DATA ERROR] CoinGecko fetch failed: {e}")
+            self.btc_df = None
+
+    def _refresh_if_stale(self):
+        if self.last_fetch is None:
+            self._load_bitcoin_data()
+            return
+        age = (datetime.utcnow() - self.last_fetch).total_seconds()
+        if age > 300:
+            print(f"[DATA] Cache is {age:.0f}s old — refreshing...")
+            self._load_bitcoin_data()
+
+    # ------------------------------------------------------------------
+    # Metrics
+    # ------------------------------------------------------------------
+    def get_btc_metrics(self):
+        self._refresh_if_stale()
+        if self.btc_df is None or self.btc_df.empty or len(self.btc_df) < 14:
+            return None
+
+        df = self.btc_df
+        rsi = ta.momentum.RSIIndicator(close=df["close"], window=14).rsi().iloc[-1]
+        current_price = df["close"].iloc[-1]
+
+        change_pct = (
+            ((current_price - df["close"].iloc[-2]) / df["close"].iloc[-2]) * 100
+            if len(df) >= 2 else 0.0
+        )
+
+        trend = "BULLISH" if change_pct > 0.5 else "BEARISH" if change_pct < -0.5 else "SIDEWAYS"
+        signal = "STRONG BUY" if rsi < 30 else "STRONG SELL" if rsi > 70 else "HOLD"
+
+        volatility = (
+            df["close"].iloc[-30:].pct_change().std() * 100
+            if len(df) >= 30 else df["close"].pct_change().std() * 100
+        )
+        recent = df["close"].iloc[-50:] if len(df) >= 50 else df["close"]
+
+        return {
+            "price": round(float(current_price), 2),
+            "rsi": round(float(rsi), 2),
+            "trend": trend,
+            "signal": signal,
+            "change_24h": f"{change_pct:.2f}%",
+            "volatility": round(float(volatility), 2),
+            "support": round(float(recent.min()), 2),
+            "resistance": round(float(recent.max()), 2),
+            "last_updated": str(df.index[-1].date()),
+            "source": "CoinGecko (live)",
+        }
+
+    # ------------------------------------------------------------------
+    # Chat (Gemini)
+    # ------------------------------------------------------------------
+    def chat(self, user_message, conversation_history=None):
+        if not self.model:
+            return "Sorry, the AI service is currently unavailable. Please try again later."
+
+        metrics = self.get_btc_metrics()
+        if not metrics:
+            return "I can't access Bitcoin market data right now. Please try again later."
+
+        system_prompt = f"""You are an experienced crypto market analyst and chat assistant named "Crypto Bot".
+Talk to users in a friendly, natural, helpful way — behave like ChatGPT or Gemini.
+
+Current Bitcoin market data ({metrics['source']}):
+- Price: ${metrics['price']:,.2f}
+- RSI (14): {metrics['rsi']}
+- Trend: {metrics['trend']}
+- Signal: {metrics['signal']}
+- 24h Change: {metrics['change_24h']}
+- Volatility: {metrics['volatility']}%
+- Support: ${metrics['support']:,.2f}
+- Resistance: ${metrics['resistance']:,.2f}
+- Last update: {metrics['last_updated']}
+
+Rules:
+1. If the user greets you, greet back and ask how they are.
+2. If asked about Bitcoin, use the data above and give a natural-language analysis.
+3. You can chat about general crypto topics (blockchain, altcoins, market trends, etc.).
+4. NEVER reply with a template like "📊 Market Update". Speak naturally.
+5. Keep answers concise but detailed when needed.
+6. Reply in the same language the user writes in (default: English).
+7. Mention that this is not financial advice when relevant, but don't repeat it every message.
+8. Ask follow-up questions to keep the conversation going.
+9. If the user asks about predictions ("tomorrow", "next week"), reason from the data but avoid certainty.
+"""
+
+        history_text = ""
+        if conversation_history:
+            for msg in conversation_history[-10:]:
+                role = "User" if msg["role"] == "user" else "Bot"
+                history_text += f"{role}: {msg['content']}\n"
+
+        full_prompt = (
+            f"{system_prompt}\n\n"
+            f"--- Conversation history ---\n{history_text}\n"
+            f"--- New message ---\nUser: {user_message}\nBot:"
+        )
+
+        try:
+            response = self.model.generate_content(full_prompt)
+            return response.text.strip()
+        except Exception as e:
+            print(f"[AI ERROR] Gemini: {e}")
+            return "Something went wrong. Could you try again?"
+
+
+# =========================================================
+# AUTH SERVICE (MongoDB)
+# =========================================================
+class AuthService:
+    def __init__(self):
+        if not Config.MONGO_URI:
+            print("[MONGO INIT] No MONGO_URI provided, auth disabled.")
+            self.users = None
+            self.sessions = None
+            self.chat_sessions = None
+            return
+
+        try:
+            client = MongoClient(Config.MONGO_URI, serverSelectionTimeoutMS=8000)
+            db = client[Config.DB_NAME]
+            self.users = db["users"]
+            self.sessions = db["sessions"]                # auth tokens
+            self.chat_sessions = db["chat_sessions"]      # chat history
+
+            # Indexes
+            self.users.create_index("email", unique=True)
+            self.sessions.create_index("token", unique=True)
+            self.sessions.create_index("user_id")
+            self.chat_sessions.create_index("session_id", unique=True)
+
+            client.admin.command("ping")
+            print(f"[MONGO INIT] Connected to '{Config.DB_NAME}' | users, sessions, chat_sessions ready.")
+        except Exception as e:
+            self.users = None
+            self.sessions = None
+            self.chat_sessions = None
+            print(f"[MONGO ERROR] {e}")
+
+    # ------------------------------------------------------------------
+    def _public_user(self, user):
+        return {
+            "id": user["_id"],
+            "email": user["email"],
+            "name": user.get("name", ""),
+            "photoURL": user.get("photoURL"),
+            "created_at": user.get("created_at").isoformat() if user.get("created_at") else None,
+        }
+
+    # ------------------------------------------------------------------
+    def signup(self, email, password, name=None):
+        if self.users is None:
+            return {"success": False, "error": "Veritabanı bağlantısı yok"}, 503
+
+        email = email.strip().lower()
+        if self.users.find_one({"email": email}):
+            return {"success": False, "error": "Bu email zaten kayıtlı"}, 409
+
+        user_id = str(uuid.uuid4())
+        doc = {
+            "_id": user_id,
+            "email": email,
+            "name": (name or email.split("@")[0]).strip(),
+            "photoURL": None,
+            "password_hash": generate_password_hash(password),
+            "created_at": datetime.utcnow(),
+        }
+        self.users.insert_one(doc)
+
+        token = str(uuid.uuid4())
+        self.sessions.insert_one({
+            "token": token,
+            "user_id": user_id,
+            "created_at": datetime.utcnow(),
+        })
+
+        return {
+            "success": True,
+            "token": token,
+            "user": self._public_user(doc),
+        }, 201
+
+    # ------------------------------------------------------------------
+    def login(self, email, password):
+        if self.users is None:
+            return {"success": False, "error": "Veritabanı bağlantısı yok"}, 503
+
+        email = email.strip().lower()
+        user = self.users.find_one({"email": email})
+        if not user or not check_password_hash(user["password_hash"], password):
+            return {"success": False, "error": "Email veya şifre yanlış"}, 401
+
+        token = str(uuid.uuid4())
+        self.sessions.insert_one({
+            "token": token,
+            "user_id": user["_id"],
+            "created_at": datetime.utcnow(),
+        })
+
+        return {
+            "success": True,
+            "token": token,
+            "user": self._public_user(user),
+        }, 200
+
+    # ------------------------------------------------------------------
+    def verify_token(self, token):
+        if self.sessions is None or not token:
+            return None
+        sess = self.sessions.find_one({"token": token})
+        if not sess:
+            return None
+        return self.users.find_one({"_id": sess["user_id"]})
+
+    # ------------------------------------------------------------------
+    def logout(self, token):
+        if self.sessions is not None and token:
+            self.sessions.delete_one({"token": token})
+        return {"success": True}, 200
+
+    # ------------------------------------------------------------------
+    def update_profile(self, user_id, name=None, photo_url=None):
+        if self.users is None:
+            return {"success": False, "error": "Veritabanı bağlantısı yok"}, 503
+
+        update = {}
+        if name is not None:
+            stripped = name.strip()
+            if stripped:
+                update["name"] = stripped
+        if photo_url is not None:
+            update["photoURL"] = photo_url
+
+        if not update:
+            return {"success": False, "error": "Güncellenecek alan yok"}, 400
+
+        update["updated_at"] = datetime.utcnow()
+
+        self.users.update_one({"_id": user_id}, {"$set": update})
+
+        user = self.users.find_one({"_id": user_id})
+        if not user:
+            return {"success": False, "error": "Kullanıcı bulunamadı"}, 404
+
+        return {"success": True, "user": self._public_user(user)}, 200
+
+    # ------------------------------------------------------------------
+    # Chat history (MongoDB)
+    # ------------------------------------------------------------------
+    def get_chat_history(self, session_id, limit=40):
+        if self.chat_sessions is None:
+            return []
+        doc = self.chat_sessions.find_one({"session_id": session_id})
+        if not doc:
+            return []
+        return doc.get("history", [])[-limit:]
+
+    def save_chat_history(self, session_id, history, limit=40):
+        if self.chat_sessions is None:
+            return
+        trimmed = history[-limit:]
+        self.chat_sessions.update_one(
+            {"session_id": session_id},
+            {
+                "$set": {
+                    "history": trimmed,
+                    "updated_at": datetime.utcnow(),
+                },
+                "$setOnInsert": {"created_at": datetime.utcnow()},
+            },
+            upsert=True,
+        )
+
+    def clear_chat_history(self, session_id):
+        if self.chat_sessions is None:
+            return
+        self.chat_sessions.update_one(
+            {"session_id": session_id},
+            {"$set": {"history": [], "updated_at": datetime.utcnow()}},
+            upsert=True,
+        )
+
+
+# =========================================================
+# QUOTA SERVICE (Free tier: N questions / day, UTC reset)
+# =========================================================
+class QuotaService:
+    """
+    Daily question quota, enforced server-side before any AI provider call.
+
+    Client identity: authenticated user id when a valid Bearer token is
+    present, otherwise the frontend session_id + client IP fingerprint.
+    Counters are persisted in MongoDB when available, with an in-memory
+    fallback (counters reset if the process restarts without a DB).
+    """
+
+    def __init__(self):
+        self.limit = Config.DAILY_QUESTION_LIMIT
+        self._memory = {}  # client_key -> {"date": "YYYY-MM-DD", "count": int}
+        self.collection = None
+        if auth_service.users is not None:
+            try:
+                db = auth_service.users.database
+                self.collection = db["quotas"]
+                self.collection.create_index("client_key", unique=True)
+                print("[QUOTA INIT] MongoDB-backed quota counters ready.")
+            except Exception as e:
+                self.collection = None
+                print(f"[QUOTA INIT] Mongo quota unavailable, using memory: {e}")
+        else:
+            print("[QUOTA INIT] No DB — in-memory quota counters (reset on restart).")
+
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _utc_today():
+        return datetime.utcnow().strftime("%Y-%m-%d")
+
+    @staticmethod
+    def _next_utc_midnight():
+        now = datetime.utcnow()
+        tomorrow = datetime(now.year, now.month, now.day) + timedelta(days=1)
+        return tomorrow.isoformat() + "Z"
+
+    def _client_key(self, data):
+        token = get_bearer_token()
+        user = auth_service.verify_token(token) if token else None
+        if user:
+            return f"user:{user['_id']}"
+        session_id = (data.get("session_id") or "").strip() if data else ""
+        ip = (request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+              or request.remote_addr or "unknown")
+        ua = (request.headers.get("User-Agent") or "")[:80]
+        fingerprint = f"{session_id}|{ip}|{ua}"
+        return "anon:" + hashlib.sha256(fingerprint.encode()).hexdigest()[:24]
+
+    def _is_admin(self):
+        key = Config.ADMIN_BYPASS_KEY
+        return bool(key) and request.headers.get("X-Admin-Key", "") == key
+
+    # ------------------------------------------------------------------
+    def get_usage(self, client_key):
+        """Return (used, date) for the client, for today (UTC)."""
+        today = self._utc_today()
+        if self.collection is not None:
+            doc = self.collection.find_one({"client_key": client_key})
+            if doc and doc.get("date") == today:
+                return int(doc.get("count", 0)), today
+            return 0, today
+        entry = self._memory.get(client_key)
+        if entry and entry["date"] == today:
+            return entry["count"], today
+        return 0, today
+
+    def check(self, data):
+        """
+        Returns (allowed, payload). payload holds remaining/limit/reset_at,
+        plus 'error' when the quota is exhausted.
+        """
+        client_key = self._client_key(data)
+        used, _ = self.get_usage(client_key)
+        remaining = max(0, self.limit - used)
+        payload = {
+            "remaining": remaining,
+            "used": used,
+            "limit": self.limit,
+            "reset_at": self._next_utc_midnight(),
+        }
+        if used >= self.limit:
+            payload["error"] = "Daily question limit reached. Your quota resets at 00:00 UTC."
+            return False, payload
+        return True, payload
+
+    def consume(self, data):
+        """Atomically consume one question. Returns the updated payload."""
+        from pymongo import ReturnDocument
+
+        client_key = self._client_key(data)
+        today = self._utc_today()
+        if self.collection is not None:
+            # reset stale counters from previous days, then increment today's
+            self.collection.update_one(
+                {"client_key": client_key, "date": {"$ne": today}},
+                {"$set": {"date": today, "count": 0}},
+            )
+            doc = self.collection.find_one_and_update(
+                {"client_key": client_key},
+                {"$inc": {"count": 1}, "$setOnInsert": {"created_at": datetime.utcnow()}},
+                upsert=True,
+                return_document=ReturnDocument.AFTER,
+            )
+            used = int(doc.get("count", 0))
+        else:
+            entry = self._memory.get(client_key)
+            if not entry or entry["date"] != today:
+                self._memory[client_key] = {"date": today, "count": 1}
+            else:
+                entry["count"] += 1
+            used = self._memory[client_key]["count"]
+
+        return {
+            "remaining": max(0, self.limit - used),
+            "used": used,
+            "limit": self.limit,
+            "reset_at": self._next_utc_midnight(),
+        }
+
+
+# =========================================================
+# FLASK APP
+# =========================================================
+app = Flask(__name__)
+
+# ---------------------------------------------------------
+# CORS: localhost (dev) + Vercel production origin(s).
+# Sensitive headers are not needed; requests are JSON only.
+# ---------------------------------------------------------
+def _build_cors_regex():
+    import re
+    patterns = [r"https?://(localhost|127\.0\.0\.1)(:\d+)?"]
+    for origin in [o.strip() for o in Config.FRONTEND_URL.split(",") if o.strip()]:
+        escaped = re.escape(origin.rstrip("/"))
+        # allow vercel preview deployments of the same domain
+        escaped = escaped.replace(r"\*", r"[a-z0-9\-]+")
+        patterns.append(escaped)
+    return "|".join(patterns)
+
+CORS(app, resources={r"/*": {"origins": _build_cors_regex()}}, methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"])
+
+crypto_service = CryptoService()
+auth_service = AuthService()
+quota_service = QuotaService()
+
+
+# =========================================================
+# HELPERS
+# =========================================================
+def get_bearer_token():
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        return auth_header.replace("Bearer ", "").strip()
+    return None
+
+
+# =========================================================
+# HEALTH
+# =========================================================
+@app.route("/", methods=["GET"])
+def health_check():
+    return jsonify({
+        "status": "online",
+        "message": "Crypto Chat Bot API is running",
+        "model": Config.MODEL_ID,
+        "coingecko_key": bool(Config.COINGECKO_API_KEY),
+        "google_key": bool(Config.GOOGLE_API_KEY),
+        "mongo_connected": auth_service.users is not None,
+        "db_name": Config.DB_NAME,
+        "data_loaded": crypto_service.btc_df is not None,
+        "rows": len(crypto_service.btc_df) if crypto_service.btc_df is not None else 0,
+        "last_fetch": crypto_service.last_fetch.isoformat() if crypto_service.last_fetch else None,
+    }), 200
+
+
+# =========================================================
+# AUTH
+# =========================================================
+@app.route("/auth/signup", methods=["POST"])
+def auth_signup():
+    data = request.get_json() or {}
+    email = (data.get("email") or "").strip()
+    password = data.get("password") or ""
+    name = data.get("name")
+
+    if not email or not password:
+        return jsonify({"success": False, "error": "Email ve şifre zorunlu"}), 400
+    if len(password) < 6:
+        return jsonify({"success": False, "error": "Şifre en az 6 karakter olmalı"}), 400
+
+    result, status = auth_service.signup(email, password, name)
+    return jsonify(result), status
+
+
+@app.route("/auth/login", methods=["POST"])
+def auth_login():
+    data = request.get_json() or {}
+    email = (data.get("email") or "").strip()
+    password = data.get("password") or ""
+
+    if not email or not password:
+        return jsonify({"success": False, "error": "Email ve şifre zorunlu"}), 400
+
+    result, status = auth_service.login(email, password)
+    return jsonify(result), status
+
+
+@app.route("/auth/me", methods=["GET"])
+def auth_me():
+    token = get_bearer_token()
+    user = auth_service.verify_token(token)
+    if not user:
+        return jsonify({"success": False, "error": "Geçersiz veya süresi dolmuş token"}), 401
+    return jsonify({"success": True, "user": auth_service._public_user(user)}), 200
+
+
+@app.route("/auth/logout", methods=["POST"])
+def auth_logout():
+    data = request.get_json() or {}
+    token = data.get("token", "")
+    result, status = auth_service.logout(token)
+    return jsonify(result), status
+
+
+@app.route("/auth/profile", methods=["PUT"])
+def auth_profile():
+    token = get_bearer_token()
+    user = auth_service.verify_token(token)
+    if not user:
+        return jsonify({"success": False, "error": "Geçersiz veya süresi dolmuş token"}), 401
+
+    data = request.get_json() or {}
+    name = data.get("name")
+    photo_url = data.get("photoURL")
+
+    result, status = auth_service.update_profile(user["_id"], name, photo_url)
+    return jsonify(result), status
+
+
+# =========================================================
+# QUOTA
+# =========================================================
+@app.route("/api/quota", methods=["GET"])
+def api_quota():
+    data = {"session_id": request.args.get("session_id", "")}
+    if quota_service._is_admin():
+        return jsonify({
+            "remaining": quota_service.limit,
+            "used": 0,
+            "limit": quota_service.limit,
+            "reset_at": quota_service._next_utc_midnight(),
+            "bypass": True,
+        }), 200
+    client_key = quota_service._client_key(data)
+    used, _ = quota_service.get_usage(client_key)
+    return jsonify({
+        "remaining": max(0, quota_service.limit - used),
+        "used": used,
+        "limit": quota_service.limit,
+        "reset_at": quota_service._next_utc_midnight(),
+    }), 200
+
+
+# =========================================================
+# CHAT (quota-gated)
+# =========================================================
+def _chat_handler():
+    data = request.get_json() or {}
+    user_message = (data.get("message") or "").strip()
+    session_id = data.get("session_id", "default")
+
+    if not user_message:
+        return jsonify({"success": False, "error": "Message cannot be empty"}), 400
+
+    # 1) Quota check — never call the AI provider when exhausted
+    if not quota_service._is_admin():
+        allowed, quota_payload = quota_service.check(data)
+        if not allowed:
+            return jsonify({
+                "success": False,
+                "error": quota_payload["error"],
+                "quota": quota_payload,
+            }), 429
+    else:
+        quota_payload = {
+            "remaining": quota_service.limit,
+            "used": 0,
+            "limit": quota_service.limit,
+            "reset_at": quota_service._next_utc_midnight(),
+            "bypass": True,
+        }
+
+    # 2) Load history from MongoDB
+    history = auth_service.get_chat_history(session_id)
+
+    # 3) Ask AI
+    bot_reply = crypto_service.chat(user_message, history)
+
+    # 4) RAG source citations for the frontend
+    metrics = crypto_service.get_btc_metrics()
+    sources = []
+    if metrics:
+        sources = [
+            f"CoinGecko — BTC/USD daily market data ({metrics['last_updated']})",
+            f"Technical indicators: RSI(14) {metrics['rsi']}, volatility {metrics['volatility']}%, support/resistance",
+        ]
+        sources.append(f"Google Gemini analysis ({Config.MODEL_ID})")
+
+    # 5) Consume one question and persist history
+    if not quota_service._is_admin():
+        quota_payload = quota_service.consume(data)
+
+    history.append({"role": "user", "content": user_message})
+    history.append({"role": "assistant", "content": bot_reply})
+    auth_service.save_chat_history(session_id, history)
+
+    return jsonify({
+        "success": True,
+        "reply": bot_reply,
+        "sources": sources,
+        "session_id": session_id,
+        "quota": quota_payload,
+        "timestamp": datetime.utcnow().isoformat(),
+    }), 200
+
+
+@app.route("/api/chat", methods=["POST"])
+def api_chat():
+    return _chat_handler()
+
+
+# Backward-compatible alias for older clients
+@app.route("/chat", methods=["POST"])
+def chat():
+    return _chat_handler()
+
+
+@app.route("/chat/history", methods=["GET"])
+def chat_history():
+    session_id = request.args.get("session_id", "default")
+    messages = auth_service.get_chat_history(session_id)
+    return jsonify({"success": True, "messages": messages}), 200
+
+
+# =========================================================
+# METRICS --
+# =========================================================
+@app.route("/metrics", methods=["GET"])
+def metrics():
+    m = crypto_service.get_btc_metrics()
+    if not m:
+        return jsonify({"success": False, "error": "No data available"}), 503
+    return jsonify({"success": True, "data": m}), 200
+
+
+# =========================================================
+# RESET (chat)
+# =========================================================
+@app.route("/reset", methods=["POST"])
+def reset():
+    data = request.get_json() or {}
+    session_id = data.get("session_id", "default")
+    auth_service.clear_chat_history(session_id)
+    return jsonify({"success": True, "message": "Conversation reset"}), 200
+
+
+# =========================================================
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=Config.PORT)
