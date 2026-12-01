@@ -4,8 +4,8 @@
 [![Backend: Flask](https://img.shields.io/badge/Backend-Flask-blue?logo=flask)](https://flask.palletsprojects.com/)
 [![Frontend: React](https://img.shields.io/badge/Frontend-React-61DAFB?logo=react)](https://reactjs.org/)
 [![Vite](https://img.shields.io/badge/Vite-Build-646CFF?logo=vite)](https://vitejs.dev/)
-[![MongoDB](https://img.shields.io/badge/MongoDB-Optional-4EA94B?logo=mongodb)](https://www.mongodb.com/)
-[![CoinGecko](https://img.shields.io/badge/CoinGecko-Live%20Data-34495E?logo=coingecko)](https://www.coingecko.com/)
+[![MongoDB](https://img.shields.io/badge/MongoDB-Required-4EA94B?logo=mongodb)](https://www.mongodb.com/)
+[![CoinGecko](https://img.shields.io/badge/CoinGecko%20%2F%20Kraken-Live%20Data-34495E?logo=coingecko)](https://www.coingecko.com/)
 
 🔗 **Live Demo:** [crypto-rag-assistant.vercel.app](https://frontend-cyan-two-33.vercel.app)
 
@@ -17,8 +17,8 @@ An AI-powered **crypto research terminal** — ask up to **3 questions per day**
 
 ## Features
 
-- **RAG-grounded multi-crypto chat** — detects all cryptocurrencies in your query (BTC, ETH, SOL, AVAX, XRP, ADA, DOGE, DOT…) and injects live CoinGecko market data + computed technical indicators (RSI, volatility, support/resistance) per coin into every prompt before the LLM answers.
-- **Strict MongoDB Auth Gate** — anonymous/unauthenticated users receive `HTTP 401` with zero question quota. Only MongoDB-verified accounts get access. Matrix-themed Login / Register kilidi on the frontend.
+- **RAG-grounded multi-crypto chat** — detects all cryptocurrencies in your query (BTC, ETH, SOL, AVAX, XRP, ADA, DOGE, DOT…) and injects live market data + computed technical indicators (RSI, volatility, support/resistance) per coin into every prompt before the LLM answers. Market data comes from **CoinGecko** when an API key is set, and automatically falls back to **Kraken** then **Coinbase** (keyless) when CoinGecko rate-limits cloud IPs.
+- **Strict MongoDB Auth Gate** — anonymous/unauthenticated users receive `HTTP 401` with zero question quota. Only MongoDB-verified accounts get access. Matrix-themed Login / Register lock on the frontend.
 - **Daily 3-question quota (free tier)** — enforced *server-side* before any LLM provider call. `HTTP 429` when exhausted, with a live `RESET IN HH:MM:SS` countdown in the UI. Quota resets daily at **00:00 UTC**, persisted durably in MongoDB.
 - **Crypto Matrix UI** — phosphor-green terminal interface with an animated cryptographic matrix rain, quota energy cells `[ QUOTA: 3/3 BLOCKS ]`, expandable `[SRC_01 // DOC_REF]` citation nodes, and a streaming status line.
 - **Auth-gated chat** — Login / Register wall blocks all chat until a verified MongoDB account authenticates. Logout returns to the auth gate.

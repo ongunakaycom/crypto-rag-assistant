@@ -100,6 +100,17 @@ class CryptoService:
         "polkadot": "DOT-USD",
     }
 
+    SYMBOLS = {
+        "bitcoin": "BTC",
+        "ethereum": "ETH",
+        "solana": "SOL",
+        "avalanche-2": "AVAX",
+        "ripple": "XRP",
+        "cardano": "ADA",
+        "dogecoin": "DOGE",
+        "polkadot": "DOT",
+    }
+
     def __init__(self):
         # cg_id -> list of [timestamp_ms, price]
         self.coin_data = {}
@@ -346,6 +357,7 @@ class CryptoService:
 
         return {
             "coin": cg_id,
+            "symbol": self.SYMBOLS.get(cg_id, cg_id.upper()),
             "price": round(float(current_price), 2),
             "rsi": round(float(rsi), 2) if rsi is not None else None,
             "trend": trend,
@@ -431,7 +443,7 @@ class CryptoService:
             market_data_lines = []
             for m in metrics_list:
                 market_data_lines.append(
-                    f"\n{m['coin'].upper()} ({m['source']}):\n"
+                    f"\n{m['symbol']} ({m['source']}):\n"
                     f"- Price: ${m['price']:,.2f}\n"
                     f"- RSI (14): {m['rsi']}\n"
                     f"- Trend: {m['trend']}\n"
@@ -445,7 +457,7 @@ class CryptoService:
             market_data_block = "".join(market_data_lines)
             data_header = (
                 f"Current cryptocurrency market data "
-                f"({', '.join(m['coin'].upper() for m in metrics_list)} — live market data):"
+                f"({', '.join(m['symbol'] for m in metrics_list)} — live market data):"
             )
         else:
             market_data_block = (
@@ -1008,13 +1020,13 @@ def _chat_handler():
     metrics_list = crypto_service.get_all_metrics_for_message(user_message)
     sources = []
     if metrics_list:
-        coin_names = ", ".join(m["coin"].upper() for m in metrics_list)
+        coin_names = ", ".join(m["symbol"] for m in metrics_list)
         provider = ", ".join(sorted({m["source"].replace(" (live)", "") for m in metrics_list}))
         sources.append(
             f"{provider} — {coin_names}/USD daily market data ({metrics_list[0]['last_updated']})"
         )
         indicators = "; ".join(
-            f"{m['coin'].upper()}: RSI(14) {m['rsi']}, volatility {m['volatility']}%"
+            f"{m['symbol']}: RSI(14) {m['rsi']}, volatility {m['volatility']}%"
             for m in metrics_list
         )
         sources.append(f"Technical indicators: {indicators}")
