@@ -7,7 +7,7 @@
 [![MongoDB](https://img.shields.io/badge/MongoDB-Required-4EA94B?logo=mongodb)](https://www.mongodb.com/)
 [![CoinGecko](https://img.shields.io/badge/CoinGecko%20%2F%20Kraken-Live%20Data-34495E?logo=coingecko)](https://www.coingecko.com/)
 
-🔗 **Live Demo:** [crypto-bot-frontend-eight.vercel.app](https://crypto-bot-frontend-eight.vercel.app) · **API:** [crypto-rag-assistant-backend.onrender.com](https://crypto-rag-assistant-backend.onrender.com)
+🔗 **Live Demo:** [frontend-5vw5.vercel.app](https://frontend-5vw5.vercel.app) · **API:** [crypto-rag-assistant-backend.onrender.com](https://crypto-rag-assistant-backend.onrender.com)
 
 An AI-powered **crypto research terminal** — ask up to **3 questions per day** (free tier) and get answers grounded in live **multi-cryptocurrency** market data (BTC, ETH, SOL, AVAX, XRP…), with retrievable RAG source nodes and a **Crypto Matrix** terminal UI. Access is **strictly gated behind MongoDB-authenticated accounts** — anonymous users receive `HTTP 401`.
 
