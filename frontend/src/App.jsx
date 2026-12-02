@@ -309,7 +309,7 @@ export default function App() {
             <span className="user-badge" title={user?.email}>
               {user?.name || user?.email}
             </span>
-            <button className="auth-btn logout-btn" onClick={handleLogout}>LOGOUT</button>
+            <button className="logout-btn" onClick={handleLogout}>LOGOUT</button>
           </div>
           <span className={`status-chip${locked || backendOnline === false ? ' warn' : ''}`}>
             {headerChip}
