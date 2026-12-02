@@ -68,24 +68,40 @@ export const fetchQuota = async () => {
 // POST /auth/signup  ->  { success, token, user }
 // ----------------------------------------------------------
 export const signup = async (email, password, name = '') => {
-  const res = await fetch(`${API_URL}/auth/signup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, name }),
-  });
-  return await res.json();
+  try {
+    const res = await fetch(`${API_URL}/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, name }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, status: 'error', error: data.error || `Signup failed (${res.status}).` };
+    }
+    return { ok: true, status: 'ok', ...data };
+  } catch {
+    return { ok: false, status: 'error', error: 'Connection error. Check your network.' };
+  }
 };
 
 // ----------------------------------------------------------
 // POST /auth/login  ->  { success, token, user }
 // ----------------------------------------------------------
 export const login = async (email, password) => {
-  const res = await fetch(`${API_URL}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  return await res.json();
+  try {
+    const res = await fetch(`${API_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, status: 'error', error: data.error || `Login failed (${res.status}).` };
+    }
+    return { ok: true, status: 'ok', ...data };
+  } catch {
+    return { ok: false, status: 'error', error: 'Connection error. Check your network.' };
+  }
 };
 
 // ----------------------------------------------------------
