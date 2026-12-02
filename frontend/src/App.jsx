@@ -306,7 +306,9 @@ export default function App() {
             <span className="sub">MATRIX TERMINAL v2.0 — AUTH GATED</span>
           </div>
           <div className="auth-info">
-            <span className="user-badge">{user?.email}</span>
+            <span className="user-badge" title={user?.email}>
+              {user?.name || user?.email}
+            </span>
             <button className="auth-btn logout-btn" onClick={handleLogout}>LOGOUT</button>
           </div>
           <span className={`status-chip${locked || backendOnline === false ? ' warn' : ''}`}>
