@@ -6,7 +6,7 @@ gunicorn==22.0.0
 python-dotenv==1.0.1
 
 # === Database ===
-pymongo[srv]>=4.8,<5.0
+pymongo[srv]>=4.20.2,<5.0
 
 # === HTTP (CoinGecko + Gemini REST) ===
 requests==2.32.3
