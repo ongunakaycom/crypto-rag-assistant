@@ -78,7 +78,7 @@ export const signup = async (email, password, name = '') => {
     if (!res.ok) {
       return { ok: false, status: 'error', error: data.error || `Signup failed (${res.status}).` };
     }
-    return { ok: true, status: 'ok', ...data };
+    return { ...data, status: res.status };
   } catch {
     return { ok: false, status: 'error', error: 'Connection error. Check your network.' };
   }
@@ -98,10 +98,30 @@ export const login = async (email, password) => {
     if (!res.ok) {
       return { ok: false, status: 'error', error: data.error || `Login failed (${res.status}).` };
     }
-    return { ok: true, status: 'ok', ...data };
+    return { ...data, status: res.status };
   } catch {
     return { ok: false, status: 'error', error: 'Connection error. Check your network.' };
   }
+};
+
+export const resendVerification = async (email) => {
+  try {
+    const res = await fetch(`${API_URL}/auth/resend-verification`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    return { ...(await res.json().catch(() => ({}))), status: res.status };
+  } catch { return { success: false, error: 'Connection error. Check your network.' }; }
+};
+
+export const verifyEmail = async (token) => {
+  try {
+    const res = await fetch(`${API_URL}/auth/verify-email`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+    return { ...(await res.json().catch(() => ({}))), status: res.status };
+  } catch { return { success: false, error: 'Connection error. Check your network.' }; }
 };
 
 // ----------------------------------------------------------

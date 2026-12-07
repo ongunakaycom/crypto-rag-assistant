@@ -1,9 +1,16 @@
 import hashlib
+import html
+import ipaddress
 import math
 import os
 import re
+import secrets
+import smtplib
+import socket
 import uuid
 from datetime import datetime, timedelta
+from email.message import EmailMessage
+from urllib.parse import quote
 
 import requests
 from flask import Flask, request, jsonify
@@ -11,6 +18,11 @@ from flask_cors import CORS
 from dotenv import load_dotenv
 from pymongo import MongoClient
 from werkzeug.security import generate_password_hash, check_password_hash
+
+try:
+    import dns.resolver
+except ImportError:
+    dns = None
 
 load_dotenv()
 
@@ -48,6 +60,68 @@ class Config:
     # --- Free tier quota ---
     DAILY_QUESTION_LIMIT = int(os.getenv("DAILY_QUESTION_LIMIT", "3"))
     ADMIN_BYPASS_KEY = os.getenv("ADMIN_BYPASS_KEY")
+    SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
+    SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+    SMTP_USER = os.getenv("SMTP_USER", "")
+    SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+    SMTP_FROM_NAME = os.getenv("SMTP_FROM_NAME", "Crypto RAG Assistant")
+    ADMIN_NOTIFY_EMAIL = os.getenv("ADMIN_NOTIFY_EMAIL", "info@ongunakay.com")
+
+
+DISPOSABLE_EMAIL_DOMAINS = {
+    "mailinator.com", "tempmail.com", "10minutemail.com", "guerrillamail.com",
+    "yopmail.com", "throwawaymail.com", "trashmail.com", "sharklasers.com",
+    "getnada.com", "dispostable.com", "maildrop.cc", "tempmail.net",
+    "fakeinbox.com", "emailondeck.com", "mohmal.com", "minuteinbox.com",
+    "temp-mail.org", "temp-mail.io", "10minutemail.net", "mailnesia.com",
+    "mailcatch.com", "mintemail.com", "discard.email", "discardmail.com",
+    "33mail.com", "inboxkitten.com", "mailpoof.com", "mailnull.com",
+    "mytemp.email", "tempail.com", "tempr.email", "getairmail.com",
+    "mailsac.com", "burnermail.io", "emailfake.com", "crazymailing.com",
+}
+
+
+def validate_email_address(email):
+    if not isinstance(email, str) or len(email) > 254:
+        return "Invalid email address."
+    match = re.fullmatch(r"[^\s@<>]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})", email)
+    if not match:
+        return "Invalid email address."
+    domain = match.group(1).lower().rstrip(".")
+    local = email.rsplit("@", 1)[0]
+    labels = domain.split(".")
+    if local.startswith(".") or local.endswith(".") or ".." in local or any(
+        not label or len(label) > 63 or label.startswith("-") or label.endswith("-")
+        for label in labels
+    ):
+        return "Invalid email address."
+    if any(domain == blocked or domain.endswith("." + blocked) for blocked in DISPOSABLE_EMAIL_DOMAINS):
+        return "Disposable or temporary email addresses are not allowed."
+    try:
+        if dns is not None:
+            answers = dns.resolver.resolve(domain, "MX", lifetime=4)
+            if not list(answers):
+                return "Email domain must have a valid MX record."
+        else:
+            socket.getaddrinfo(domain, 25, type=socket.SOCK_STREAM)
+    except Exception:
+        return "Email domain must have a valid MX record."
+    return None
+
+
+def send_email(to_email, subject, text_body, html_body):
+    if not Config.SMTP_USER or not Config.SMTP_PASSWORD:
+        raise RuntimeError("SMTP_USER and SMTP_PASSWORD must be configured")
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = f"{Config.SMTP_FROM_NAME} <{Config.SMTP_USER}>"
+    message["To"] = to_email
+    message.set_content(text_body)
+    message.add_alternative(html_body, subtype="html")
+    with smtplib.SMTP(Config.SMTP_HOST, Config.SMTP_PORT, timeout=15) as smtp:
+        smtp.starttls()
+        smtp.login(Config.SMTP_USER, Config.SMTP_PASSWORD)
+        smtp.send_message(message)
 
 
 # =========================================================
@@ -514,6 +588,8 @@ class AuthService:
             self.users = None
             self.sessions = None
             self.chat_sessions = None
+            self.signup_attempts = None
+            self.signup_attempts_memory = {}
             return
 
         try:
@@ -522,6 +598,9 @@ class AuthService:
             self.users = db["users"]
             self.sessions = db["sessions"]                # auth tokens
             self.chat_sessions = db["chat_sessions"]      # chat history
+            self.signup_attempts = db["signup_attempts"]
+            self.signup_attempts_memory = {}
+            self.signup_attempts.create_index("created_at", expireAfterSeconds=3600)
 
             # Indexes
             self.users.create_index("email", unique=True)
@@ -535,6 +614,8 @@ class AuthService:
             self.users = None
             self.sessions = None
             self.chat_sessions = None
+            self.signup_attempts = None
+            self.signup_attempts_memory = {}
             print(f"[MONGO ERROR] {e}")
 
     # ------------------------------------------------------------------
@@ -557,6 +638,8 @@ class AuthService:
         if self.users.find_one({"email": email}):
             return {"success": False, "error": "Bu email zaten kayıtlı"}, 409
 
+        now = datetime.utcnow()
+        raw_token = secrets.token_urlsafe(32)
         user_id = str(uuid.uuid4())
         doc = {
             "_id": user_id,
@@ -564,21 +647,24 @@ class AuthService:
             "name": (name or email.split("@")[0]).strip(),
             "photoURL": None,
             "password_hash": generate_password_hash(password),
-            "created_at": datetime.utcnow(),
+            "created_at": now,
+            "is_verified": False,
+            "verification_token_hash": hashlib.sha256(raw_token.encode()).hexdigest(),
+            "verification_expires_at": now + timedelta(hours=24),
+            "verification_last_sent_at": now,
         }
         self.users.insert_one(doc)
-
-        token = str(uuid.uuid4())
-        self.sessions.insert_one({
-            "token": token,
-            "user_id": user_id,
-            "created_at": datetime.utcnow(),
-        })
+        try:
+            send_verification_email(email, raw_token)
+        except Exception as exc:
+            print(f"[SMTP ERROR] Verification email delivery failed: {exc}")
+            self.users.delete_one({"_id": user_id, "is_verified": False})
+            return {"success": False, "error": "Verification email could not be sent. Please try again later."}, 502
 
         return {
             "success": True,
-            "token": token,
-            "user": self._public_user(doc),
+            "message": "Verification link sent. Please check your inbox.",
+            "email": email,
         }, 201
 
     # ------------------------------------------------------------------
@@ -590,6 +676,8 @@ class AuthService:
         user = self.users.find_one({"email": email})
         if not user or not check_password_hash(user["password_hash"], password):
             return {"success": False, "error": "Email veya şifre yanlış"}, 401
+        if user.get("is_verified") is not True:
+            return {"success": False, "error": "EMAIL_NOT_VERIFIED", "message": "Please verify your email address before logging in."}, 403
 
         token = str(uuid.uuid4())
         self.sessions.insert_one({
@@ -612,6 +700,58 @@ class AuthService:
         if not sess:
             return None
         return self.users.find_one({"_id": sess["user_id"]})
+
+    def get_token_user(self, token):
+        if self.sessions is None or not token:
+            return None
+        sess = self.sessions.find_one({"token": token})
+        return self.users.find_one({"_id": sess["user_id"]}) if sess else None
+
+    def verify_email(self, raw_token, ip="unknown"):
+        if self.users is None or not raw_token:
+            return {"success": False, "error": "Invalid or expired verification link."}, 400
+        token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+        user = self.users.find_one_and_update(
+            {"verification_token_hash": token_hash, "verification_expires_at": {"$gt": datetime.utcnow()}, "is_verified": False},
+            {"$set": {"is_verified": True}, "$unset": {"verification_token_hash": "", "verification_expires_at": "", "verification_last_sent_at": ""}},
+            return_document=True,
+        )
+        if not user:
+            return {"success": False, "error": "Invalid or expired verification link."}, 400
+        created = user.get("created_at")
+        created_text = created.isoformat() + "Z" if created else "unknown"
+        try:
+            parsed_ip = ipaddress.ip_address(ip)
+            ip = str(ipaddress.ip_network(f"{ip}/{24 if parsed_ip.version == 4 else 64}", strict=False))
+        except ValueError:
+            pass
+        safe_email = html.escape(user["email"])
+        try:
+            send_email(Config.ADMIN_NOTIFY_EMAIL, "Crypto RAG Assistant: new verified user",
+                f"A new user verified their account.\nEmail: {user['email']}\nRegistered (UTC): {created_text}\nIP: {ip}\nVerified: yes",
+                f"<h2>New verified user</h2><p>Email: {safe_email}</p><p>Registered (UTC): {html.escape(created_text)}</p><p>IP: {html.escape(ip)}</p><p>Verified: yes</p>")
+        except Exception as exc:
+            print(f"[SMTP ERROR] Admin notification failed: {exc}")
+        return {"success": True, "message": "IDENTITY VERIFIED // ACCESS GRANTED"}, 200
+
+    def resend_verification(self, email):
+        if self.users is None:
+            return {"success": False, "error": "Database unavailable."}, 503
+        user = self.users.find_one({"email": email.strip().lower()})
+        if not user or user.get("is_verified") is True:
+            return {"success": True, "message": "If the account needs verification, a link has been sent."}, 200
+        last_sent = user.get("verification_last_sent_at")
+        if last_sent and (datetime.utcnow() - last_sent).total_seconds() < 60:
+            return {"success": False, "error": "Please wait before requesting another verification email."}, 429
+        raw_token = secrets.token_urlsafe(32)
+        now = datetime.utcnow()
+        self.users.update_one({"_id": user["_id"]}, {"$set": {"verification_token_hash": hashlib.sha256(raw_token.encode()).hexdigest(), "verification_expires_at": now + timedelta(hours=24), "verification_last_sent_at": now}})
+        try:
+            send_verification_email(user["email"], raw_token)
+        except Exception as exc:
+            print(f"[SMTP ERROR] Resend failed: {exc}")
+            return {"success": False, "error": "Verification email could not be sent. Please try again later."}, 502
+        return {"success": True, "message": "Verification link sent."}, 200
 
     # ------------------------------------------------------------------
     def logout(self, token):
@@ -849,6 +989,24 @@ def get_bearer_token():
     return None
 
 
+def get_client_ip():
+    # Reverse proxies append the address they observed; use the right-most hop
+    # rather than trusting a client-supplied left-most X-Forwarded-For value.
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    forwarded_hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
+    return (forwarded_hops[-1] if forwarded_hops else None) or request.remote_addr or "unknown"
+
+
+def send_verification_email(email, raw_token):
+    frontend = Config.FRONTEND_URL.rstrip("/")
+    link = f"{frontend}/verify-email?token={quote(raw_token)}"
+    safe_link = html.escape(link, quote=True)
+    safe_email = html.escape(email)
+    text_body = f"Verify your Crypto RAG Assistant account: {link}\nThis link expires in 24 hours."
+    html_body = f"<h2>Verify your email address</h2><p>Hello {safe_email},</p><p><a href=\"{safe_link}\">Verify your account</a></p><p>This link expires in 24 hours.</p>"
+    send_email(email, "Verify your Crypto RAG Assistant account", text_body, html_body)
+
+
 # =========================================================
 # HEALTH
 # =========================================================
@@ -887,10 +1045,46 @@ def auth_signup():
 
     if not email or not password:
         return jsonify({"success": False, "error": "Email ve şifre zorunlu"}), 400
+    email_error = validate_email_address(email)
+    if email_error:
+        return jsonify({"success": False, "error": email_error}), 400
     if len(password) < 6:
         return jsonify({"success": False, "error": "Şifre en az 6 karakter olmalı"}), 400
 
+    ip = get_client_ip()
+    now = datetime.utcnow()
+    attempts = auth_service.signup_attempts
+    cutoff = now - timedelta(minutes=10)
+    if attempts is not None:
+        recent = attempts.count_documents({"ip": ip, "created_at": {"$gte": cutoff}})
+        if recent >= 5:
+            return jsonify({"success": False, "error": "Too many signup attempts. Please try again later."}), 429
+        attempts.insert_one({"ip": ip, "created_at": now})
+    else:
+        history = [stamp for stamp in auth_service.signup_attempts_memory.get(ip, []) if stamp >= cutoff]
+        if len(history) >= 5:
+            return jsonify({"success": False, "error": "Too many signup attempts. Please try again later."}), 429
+        auth_service.signup_attempts_memory[ip] = history + [now]
+
     result, status = auth_service.signup(email, password, name)
+    return jsonify(result), status
+
+
+@app.route("/auth/verify-email", methods=["POST"])
+def auth_verify_email():
+    token = (request.get_json(silent=True) or {}).get("token")
+    ip = get_client_ip()
+    result, status = auth_service.verify_email(token, ip)
+    return jsonify(result), status
+
+
+@app.route("/auth/resend-verification", methods=["POST"])
+def auth_resend_verification():
+    data = request.get_json(silent=True) or {}
+    email = data.get("email") or ""
+    if not email:
+        return jsonify({"success": False, "error": "Email is required."}), 400
+    result, status = auth_service.resend_verification(email)
     return jsonify(result), status
 
 
@@ -910,6 +1104,9 @@ def auth_login():
 @app.route("/auth/me", methods=["GET"])
 def auth_me():
     token = get_bearer_token()
+    token_user = auth_service.get_token_user(token)
+    if token_user and token_user.get("is_verified") is not True:
+        return jsonify({"success": False, "error": "EMAIL_NOT_VERIFIED", "email": token_user.get("email")}), 403
     user = auth_service.verify_token(token)
     if not user:
         return jsonify({"success": False, "error": "Geçersiz veya süresi dolmuş token"}), 401
@@ -929,6 +1126,8 @@ def auth_profile():
     user = auth_service.verify_token(token)
     if not user:
         return jsonify({"success": False, "error": "Geçersiz veya süresi dolmuş token"}), 401
+    if user.get("is_verified") is not True:
+        return jsonify({"success": False, "error": "EMAIL_NOT_VERIFIED"}), 403
 
     data = request.get_json(silent=True) or {}
     result, status = auth_service.update_profile(
@@ -953,6 +1152,8 @@ def api_quota():
             "reset_at": quota_service._next_utc_midnight(),
             "auth_required": True,
         }), 200
+    if user.get("is_verified") is not True:
+        return jsonify({"remaining": 0, "used": 0, "limit": 0, "auth_required": True, "error": "EMAIL_NOT_VERIFIED"}), 403
 
     data = {"session_id": request.args.get("session_id", "")}
     if quota_service._is_admin():
@@ -994,6 +1195,8 @@ def _chat_handler():
             "error": "Authentication required. Please log in or register to ask questions.",
             "quota": {"remaining": 0, "limit": 0, "reset_at": None, "error": "Auth required"},
         }), 401
+    if user.get("is_verified") is not True:
+        return jsonify({"success": False, "error": "EMAIL_NOT_VERIFIED", "message": "Please verify your email address before using chat.", "quota": {"remaining": 0, "used": 0, "limit": 0}}), 403
 
     # 2) Quota check — authenticated users get the daily limit (UTC reset).
     if quota_service._is_admin():
