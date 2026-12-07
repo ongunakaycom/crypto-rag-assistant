@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import MatrixRain from './components/MatrixRain.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
 import ChatInput from './components/ChatInput.jsx';
-import { fetchQuota, sendChatMessage, getToken, setToken, clearAuth, getMe, signup, login, logout } from './lib/api.js';
+import { fetchQuota, sendChatMessage, getToken, setToken, clearAuth, getMe, signup, login, logout, resendVerification, verifyEmail } from './lib/api.js';
 
 let msgCounter = 0;
 const nextId = () => `m-${Date.now()}-${msgCounter++}`;
@@ -10,7 +10,7 @@ const nextId = () => `m-${Date.now()}-${msgCounter++}`;
 // ---------------------------------------------------------------------------
 // Auth form — Matrix themed Login / Register gate
 // ---------------------------------------------------------------------------
-const AuthForm = ({ mode, onAuth, onModeChange }) => {
+const AuthForm = ({ mode, onAuth, onModeChange, onPending }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -24,7 +24,9 @@ const AuthForm = ({ mode, onAuth, onModeChange }) => {
     try {
       if (mode === 'login') {
         const data = await login(email, password);
-        if (data.success && data.token) {
+        if (data.error === 'EMAIL_NOT_VERIFIED') {
+          onPending(email);
+        } else if (data.success && data.token) {
           setToken(data.token);
           onAuth(data.user);
         } else {
@@ -32,9 +34,8 @@ const AuthForm = ({ mode, onAuth, onModeChange }) => {
         }
       } else {
         const data = await signup(email, password, name);
-        if (data.success && data.token) {
-          setToken(data.token);
-          onAuth(data.user);
+        if (data.success) {
+          onPending(data.email || email);
         } else {
           setError(data.error || 'Registration failed.');
         }
@@ -97,7 +98,7 @@ const AuthForm = ({ mode, onAuth, onModeChange }) => {
           {error && <div className="auth-error">{error}</div>}
 
           <button type="submit" className="auth-btn" disabled={loading}>
-            {loading ? 'VERIFYING…' : isRegister ? 'REGISTER & ACCESS' : 'LOGIN & ACCESS'}
+            {loading ? 'VERIFYING…' : isRegister ? 'REGISTER & SEND LINK' : 'LOGIN & ACCESS'}
           </button>
 
           <div className="auth-toggle">
@@ -129,6 +130,56 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState(null); // 'login' | 'register' | null
+  const [pendingEmail, setPendingEmail] = useState('');
+  const [resendSeconds, setResendSeconds] = useState(0);
+  const [resendMessage, setResendMessage] = useState('');
+  const [verifyState, setVerifyState] = useState(null);
+  const verificationStarted = useRef(false);
+
+  useEffect(() => {
+    if (!window.location.pathname.endsWith('/verify-email')) return;
+    const token = new URLSearchParams(window.location.search).get('token');
+    if (!token) {
+      setVerifyState('Verification token is missing. Open the complete link from your email.');
+      return;
+    }
+    if (verificationStarted.current) return;
+    verificationStarted.current = true;
+    let active = true;
+    verifyEmail(token).then((result) => {
+      if (!active) return;
+      setVerifyState(result.success ? 'success' : (result.error || 'Verification link is invalid or expired.'));
+      window.history.replaceState({}, '', '/verify-email');
+    }).catch(() => active && setVerifyState('Unable to verify right now. Please try again.'));
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return undefined;
+    const timer = setTimeout(() => setResendSeconds((seconds) => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendSeconds]);
+
+  const startPending = useCallback((email) => {
+    clearAuth();
+    setUser(null);
+    setPendingEmail(email);
+    setResendSeconds(60);
+    setResendMessage('');
+  }, []);
+
+  const handleResend = useCallback(async () => {
+    if (!pendingEmail || resendSeconds > 0) return;
+    try {
+      const result = await resendVerification(pendingEmail);
+      setResendMessage(result.success ? 'Verification link sent. Check your inbox.' : (result.error || 'Could not send link.'));
+      if (result.success) setResendSeconds(60);
+    } catch { setResendMessage('Network error. Please try again.'); }
+  }, [pendingEmail, resendSeconds]);
+
+  if (verifyState) {
+    return <><MatrixRain /><div className="matrix-grid" aria-hidden="true" /><div className="auth-overlay"><div className="auth-card"><div className="auth-header"><div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div><h2>{verifyState === 'success' ? '[ IDENTITY VERIFIED // ACCESS GRANTED ]' : 'VERIFICATION FAILED'}</h2><p className="auth-sub">{verifyState === 'success' ? 'Your identity is verified. You can now sign in.' : verifyState}</p></div><button className="auth-btn" onClick={() => { window.history.replaceState({}, '', '/'); setVerifyState(null); setAuthMode('login'); }}>GO TO LOGIN</button></div></div></>;
+  }
 
   const locked = quota ? quota.remaining <= 0 && !quota.bypass : false;
 
@@ -150,6 +201,10 @@ export default function App() {
         if (active && data.success && data.user) {
           setUser(data.user);
         } else {
+          if (active && data.error === 'EMAIL_NOT_VERIFIED') {
+            setPendingEmail(data.email || '');
+            setResendSeconds(0);
+          }
           clearAuth();
         }
       } catch {
@@ -266,7 +321,7 @@ export default function App() {
       <>
         <MatrixRain />
         <div className="matrix-grid" aria-hidden="true" />
-        <AuthForm mode={authMode || 'login'} onAuth={handleAuth} onModeChange={setAuthMode} />
+        {pendingEmail ? <><div className="auth-overlay"><div className="auth-card"><div className="auth-header"><div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div><h2>CHECK YOUR INBOX TO VERIFY IDENTITY</h2><p className="auth-sub">Verification link sent to {pendingEmail}</p></div>{resendMessage && <div className="auth-sub">{resendMessage}</div>}<button className="auth-btn" disabled={resendSeconds > 0} onClick={handleResend}>RESEND VERIFICATION LINK{resendSeconds > 0 ? ` (${resendSeconds}s)` : ''}</button><div className="auth-toggle"><button className="auth-link" onClick={() => { setPendingEmail(''); setAuthMode('login'); }}>BACK TO LOGIN</button></div></div></div></> : <AuthForm mode={authMode || 'login'} onAuth={handleAuth} onModeChange={setAuthMode} onPending={startPending} />}
       </>
     );
   }

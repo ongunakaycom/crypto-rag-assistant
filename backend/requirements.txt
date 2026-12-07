@@ -10,3 +10,4 @@ pymongo[srv]>=4.20.2,<5.0
 
 # === HTTP (CoinGecko + Gemini REST) ===
 requests==2.34.2
+dnspython>=2.6,<3.0
