@@ -655,6 +655,92 @@ body {
   animation: auth-in 0.45s ease-out;
 }
 
+.verification-card {
+  max-width: 500px;
+  padding: 38px 32px 32px;
+  text-align: center;
+}
+
+.verification-icon {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 22px;
+  border: 1px solid var(--phosphor);
+  border-radius: 50%;
+  color: var(--phosphor);
+  font-size: 1.8rem;
+  font-weight: 700;
+  box-shadow: 0 0 24px rgba(0,255,102,0.16);
+}
+
+.verification-icon.is-error {
+  border-color: var(--amber);
+  color: var(--amber);
+  box-shadow: 0 0 24px rgba(255,184,0,0.14);
+}
+
+.verification-card h1 {
+  margin: 4px 0 0;
+  color: var(--text-primary);
+  font-size: clamp(1.35rem, 5vw, 1.7rem);
+  letter-spacing: 0.01em;
+}
+
+.verification-card .auth-sub {
+  max-width: 390px;
+  margin: 10px auto 0;
+  font-size: 0.95rem;
+  line-height: 1.65;
+  letter-spacing: 0;
+}
+
+.verification-progress {
+  height: 4px;
+  margin: 26px 8px 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--hairline);
+}
+
+.verification-progress span {
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--phosphor);
+  box-shadow: 0 0 12px rgba(0,255,102,0.8);
+  animation: verification-progress 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes verification-progress {
+  from { transform: translateX(0); }
+  to { transform: translateX(165%); }
+}
+
+.verification-card .auth-btn {
+  margin-top: 22px;
+}
+
+.verification-card .secondary-auth-btn {
+  margin-right: 10px;
+  border-color: var(--hairline-hover);
+  color: var(--phosphor);
+  background: transparent;
+}
+
+@media (max-width: 520px) {
+  .verification-card {
+    width: calc(100% - 32px);
+    padding: 30px 22px 26px;
+  }
+
+  .verification-card .secondary-auth-btn {
+    margin-right: 0;
+  }
+}
+
 @keyframes auth-in {
   from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: translateY(0); }

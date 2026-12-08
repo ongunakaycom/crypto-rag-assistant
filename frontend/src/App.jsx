@@ -133,26 +133,37 @@ export default function App() {
   const [pendingEmail, setPendingEmail] = useState('');
   const [resendSeconds, setResendSeconds] = useState(0);
   const [resendMessage, setResendMessage] = useState('');
-  const [verifyState, setVerifyState] = useState(null);
-  const verificationStarted = useRef(false);
+  const isVerifyRoute = window.location.pathname.endsWith('/verify-email');
+  const [verifyState, setVerifyState] = useState(() => isVerifyRoute ? { status: 'loading' } : null);
+  const verificationToken = useRef(new URLSearchParams(window.location.search).get('token'));
+  const verificationRequest = useRef(null);
 
-  useEffect(() => {
-    if (!window.location.pathname.endsWith('/verify-email')) return;
-    const token = new URLSearchParams(window.location.search).get('token');
+  const runVerification = useCallback((token) => {
     if (!token) {
-      setVerifyState('Verification token is missing. Open the complete link from your email.');
+      setVerifyState({ status: 'error', message: 'This link is incomplete. Open the full verification link from your email.' });
+      window.history.replaceState({}, '', '/verify-email');
       return;
     }
-    if (verificationStarted.current) return;
-    verificationStarted.current = true;
-    let active = true;
-    verifyEmail(token).then((result) => {
-      if (!active) return;
-      setVerifyState(result.success ? 'success' : (result.error || 'Verification link is invalid or expired.'));
+
+    setVerifyState({ status: 'loading' });
+    const request = verificationRequest.current || (verificationRequest.current = verifyEmail(token));
+    request.then((result) => {
+      const retryable = !result.status || result.status >= 500 || result.error?.toLowerCase().includes('connection');
+      setVerifyState(result.success
+        ? { status: 'success' }
+        : retryable
+          ? { status: 'error', retryable: true, message: 'We could not reach the verification service. Check your connection and try again.' }
+          : { status: 'error', retryable: false, message: 'This link is invalid or has expired. Request a new verification email and open the new link.' });
       window.history.replaceState({}, '', '/verify-email');
-    }).catch(() => active && setVerifyState('Unable to verify right now. Please try again.'));
-    return () => { active = false; };
+    }).catch(() => {
+      setVerifyState({ status: 'error', retryable: true, message: 'We could not reach the verification service. Check your connection and try again.' });
+      window.history.replaceState({}, '', '/verify-email');
+    });
   }, []);
+
+  useEffect(() => {
+    if (isVerifyRoute) runVerification(verificationToken.current);
+  }, [isVerifyRoute, runVerification]);
 
   useEffect(() => {
     if (resendSeconds <= 0) return undefined;
@@ -176,10 +187,6 @@ export default function App() {
       if (result.success) setResendSeconds(60);
     } catch { setResendMessage('Network error. Please try again.'); }
   }, [pendingEmail, resendSeconds]);
-
-  if (verifyState) {
-    return <><MatrixRain /><div className="matrix-grid" aria-hidden="true" /><div className="auth-overlay"><div className="auth-card"><div className="auth-header"><div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div><h2>{verifyState === 'success' ? '[ IDENTITY VERIFIED // ACCESS GRANTED ]' : 'VERIFICATION FAILED'}</h2><p className="auth-sub">{verifyState === 'success' ? 'Your identity is verified. You can now sign in.' : verifyState}</p></div><button className="auth-btn" onClick={() => { window.history.replaceState({}, '', '/'); setVerifyState(null); setAuthMode('login'); }}>GO TO LOGIN</button></div></div></>;
-  }
 
   const locked = quota ? quota.remaining <= 0 && !quota.bypass : false;
 
@@ -314,6 +321,41 @@ export default function App() {
     : backendOnline === false
       ? 'NODE OFFLINE'
       : 'NODE ONLINE';
+
+  if (isVerifyRoute) {
+    const isSuccess = verifyState?.status === 'success';
+    const isLoading = !verifyState || verifyState.status === 'loading';
+    return (
+      <>
+        <MatrixRain />
+        <div className="matrix-grid" aria-hidden="true" />
+        <div className="auth-overlay">
+          <section className="auth-card verification-card" role="status" aria-live="polite">
+            <div className={`verification-icon${isLoading ? ' is-loading' : isSuccess ? ' is-success' : ' is-error'}`} aria-hidden="true">{isLoading ? '…' : isSuccess ? '✓' : '!'}</div>
+            <div className="auth-header">
+              <div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div>
+              <h1>{isLoading ? 'Verifying your email' : isSuccess ? 'Email verified' : 'We could not verify your email'}</h1>
+              <p className="auth-sub">
+                {isLoading
+                  ? 'Please wait while we confirm your email address. This usually takes a few seconds.'
+                  : isSuccess
+                    ? 'Your email address is confirmed. You can now sign in with your email and password.'
+                    : verifyState?.message || 'Something went wrong while confirming your email.'}
+              </p>
+            </div>
+            {isLoading
+              ? <div className="verification-progress" aria-label="Verification in progress"><span /></div>
+              : <>
+                  {!isSuccess && verifyState?.retryable && <button className="auth-btn secondary-auth-btn" onClick={() => { verificationRequest.current = null; runVerification(verificationToken.current); }}>TRY AGAIN</button>}
+                  <button className="auth-btn" onClick={() => { window.history.replaceState({}, '', '/'); setVerifyState(null); setAuthMode('login'); }}>
+                    {isSuccess ? 'CONTINUE TO SIGN IN' : 'GO TO SIGN IN'}
+                  </button>
+                </>}
+          </section>
+        </div>
+      </>
+    );
+  }
 
   // Not authenticated yet — show Matrix login/register gate
   if (!user && authLoading === false) {
