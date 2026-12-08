@@ -7,6 +7,46 @@ import { fetchQuota, sendChatMessage, getToken, setToken, clearAuth, getMe, sign
 let msgCounter = 0;
 const nextId = () => `m-${Date.now()}-${msgCounter++}`;
 
+const PublicPreview = () => (
+  <div className="public-preview" aria-hidden="true">
+    <header className="preview-topbar">
+      <div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div>
+      <span className="preview-topbar-label">AI CRYPTO RESEARCH TERMINAL</span>
+      <span className="preview-live"><i /> LIVE MARKET CONTEXT</span>
+    </header>
+
+    <main className="preview-layout">
+      <section className="preview-copy">
+        <div className="preview-kicker"><i /> MARKET INTELLIGENCE, MADE CLEAR</div>
+        <h1>Understand the market.<br /><span>See the context.</span></h1>
+        <p>Ask about Bitcoin and other crypto markets. Get AI research informed by live market data, technical indicators, and linked sources.</p>
+        <div className="preview-highlights">
+          <span>Live market data</span>
+          <span>RSI &amp; volatility</span>
+          <span>Source-linked research</span>
+        </div>
+      </section>
+
+      <section className="preview-terminal" aria-label="Example conversation">
+        <div className="preview-terminal-head"><span>RESEARCH SESSION</span><span>EXAMPLE</span></div>
+        <div className="preview-question">What should I watch when researching Bitcoin?</div>
+        <div className="preview-answer">
+          <span className="preview-answer-label">CRYPTO_RAG // MARKET BRIEF</span>
+          <p>Start with the recent trend, then compare momentum, volatility, and nearby support or resistance. The assistant brings those signals together with current market context.</p>
+          <div className="preview-answer-tags"><span>BTC</span><span>RSI</span><span>VOLATILITY</span><span>SOURCES</span></div>
+        </div>
+        <div className="preview-input">Ask a question about crypto… <span>LOGIN REQUIRED</span></div>
+      </section>
+    </main>
+
+    <footer className="preview-footer">
+      <span>MARKET CONTEXT</span><b />
+      <span>TECHNICAL SIGNALS</span><b />
+      <span>GROUNDED ANSWERS</span>
+    </footer>
+  </div>
+);
+
 // ---------------------------------------------------------------------------
 // Auth form — Matrix themed Login / Register gate
 // ---------------------------------------------------------------------------
@@ -55,7 +95,12 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending }) => {
         <div className="auth-header">
           <div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div>
           <h2 id="auth-title">{isRegister ? 'TERMINAL REGISTER' : 'TERMINAL LOGIN'}</h2>
-          <p className="auth-sub">{isRegister ? 'Create your verified account to access the node.' : 'Access denied. Authenticate to proceed.'}</p>
+          <p className="auth-sub">{isRegister ? 'Create your verified account to access the research terminal.' : 'Sign in to continue to the crypto research terminal.'}</p>
+        </div>
+
+        <div className="auth-access-note">
+          <span>ACCOUNT REQUIRED</span>
+          Sign in or create an account to ask questions. No personal API key is needed.
         </div>
 
         <form onSubmit={handleSubmit} className="auth-form">
@@ -363,6 +408,7 @@ export default function App() {
       <>
         <MatrixRain />
         <div className="matrix-grid" aria-hidden="true" />
+        <PublicPreview />
         {pendingEmail ? <><div className="auth-overlay"><div className="auth-card"><div className="auth-header"><div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div><h2>CHECK YOUR INBOX TO VERIFY IDENTITY</h2><p className="auth-sub">Verification link sent to {pendingEmail}</p></div>{resendMessage && <div className="auth-sub">{resendMessage}</div>}<button className="auth-btn" disabled={resendSeconds > 0} onClick={handleResend}>RESEND VERIFICATION LINK{resendSeconds > 0 ? ` (${resendSeconds}s)` : ''}</button><div className="auth-toggle"><button className="auth-link" onClick={() => { setPendingEmail(''); setAuthMode('login'); }}>BACK TO LOGIN</button></div></div></div></> : <AuthForm mode={authMode || 'login'} onAuth={handleAuth} onModeChange={setAuthMode} onPending={startPending} />}
       </>
     );
