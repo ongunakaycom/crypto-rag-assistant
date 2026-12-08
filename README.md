@@ -150,18 +150,18 @@ Two GitHub Actions workflows run on every push and pull request to `main`, plus 
 | | `frontend-build` | Installs npm dependencies and runs the Vite production build |
 | [`security.yml`](.github/workflows/security.yml) | `backend-dependency-audit` | [`pip-audit`](https://pypa.github.io/pip-audit/) against `requirements.txt` — fails on known CVEs |
 | | `frontend-dependency-audit` | `npm audit --audit-level=high` — fails on high/critical npm vulnerabilities |
-| | `secret-scan` | **Custom in-repo scanner** (pure bash + grep, see below) — fails if any tracked file contains a credential |
+| | `security-scan` | **Custom in-repo general scanner** (pure bash + grep, see below) — fails on any finding |
 
-### The custom secret scanner
+### The custom general security scanner
 
-The `secret-scan` job is ~40 lines of plain bash embedded directly in the workflow — no external dependencies, nothing to trust but `grep`. It walks every git-tracked file (excluding `.env.example` and lock files) and matches known credential formats:
+The `security-scan` job is a self-contained bash script embedded directly in the workflow — no external dependencies, nothing to trust but `grep`. It sweeps the entire tracked tree for four problem classes:
 
-- Google API keys (`AIza…`), AWS access keys (`AKIA…`), GitHub tokens (`ghp_`/`gho_`/…)
-- Generic AI-provider keys (`sk-…`), Google OAuth client secrets (`GOCSPX-…`)
-- PEM / OpenSSH / PGP private key blocks
-- Slack tokens (`xox…`), MongoDB URIs with embedded credentials
+1. **Sensitive files in the repo** — tracked `.env`, `.pem`, `.key`, `.p12`, `.pfx`, keystore or `id_rsa` files.
+2. **Hardcoded credentials** — Google API keys (`AIza…`), AWS access keys (`AKIA…`), GitHub tokens (`ghp_`/`gho_`/…), AI-provider keys (`sk-…`), Google OAuth client secrets (`GOCSPX-…`), PEM / OpenSSH / PGP private key blocks, Slack tokens, MongoDB URIs with embedded credentials.
+3. **Risky Python patterns** — `eval` / `exec`, unsafe deserialization (`pickle.loads`, `yaml.load`), `subprocess` with `shell=True`, requests with `verify=False` (TLS disabled), Flask `debug=True` in production code.
+4. **Risky JavaScript/React patterns** — `eval`, XSS sinks (`dangerouslySetInnerHTML`, `innerHTML` assignment), `document.write`.
 
-Any match fails the build with an inline `::error` annotation pointing at the offending file.
+Any finding fails the build with an inline `::error` annotation pointing at the offending file and reason.
 
 Both workflows run with least-privilege `permissions: contents: read`.
 

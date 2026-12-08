@@ -48,52 +48,101 @@ jobs:
         run: npm audit --audit-level=high
 
   # ---------------------------------------------------------------------------
-  # Secret scan — fully custom, self-contained scanner.
+  # General security scan — fully custom, self-contained.
   # No third-party action, no GitHub Advanced Security, no license required.
-  # Scans every tracked file for known credential formats.
+  # Scans the whole tracked tree for multiple problem classes:
+  #   1. Sensitive files committed to the repo (.env, keys, certificates)
+  #   2. Hardcoded credentials (API keys, tokens, private keys, credentialed URIs)
+  #   3. Risky Python patterns (eval/exec, unsafe deserialization, shell=True,
+  #      disabled TLS verification, Flask debug mode)
+  #   4. Risky JavaScript/React patterns (eval, XSS sinks, document.write)
   # ---------------------------------------------------------------------------
-  secret-scan:
+  security-scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Scan tracked files for hardcoded secrets
+
+      - name: Run general security scan
         run: |
           set -u
-
-          # Known credential formats (one -e per pattern):
-          #   Google API key, AWS access key, GitHub tokens (ghp_/gho_/ghs_/ghu_/ghr_),
-          #   generic AI-provider keys (sk-...), OpenSSH/PEM private keys,
-          #   Slack tokens, MongoDB URIs with embedded credentials,
-          #   Google OAuth client secrets, JWT-style hard tokens.
-          PATTERNS=(
-            -e 'AIza[0-9A-Za-z_-]{35}'
-            -e 'AKIA[0-9A-Z]{16}'
-            -e 'gh[pousr]_[A-Za-z0-9]{36}'
-            -e 'sk-[A-Za-z0-9_-]{20,}'
-            -e '-----BEGIN (RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----'
-            -e 'xox[baprs]-[A-Za-z0-9-]{10,}'
-            -e 'mongodb(\+srv)?://[^/\s:]+:[^/\s@]+@'
-            -e 'GOCSPX-[A-Za-z0-9_-]{28,}'
-          )
-
-          # Scan every git-tracked file; skip example env files and lock files
+          STATUS=0
           FILES=$(git ls-files | grep -v -E '(^|/)\.env\.example$|(^|/)package-lock\.json$' || true)
-          if [ -z "$FILES" ]; then
-            echo "No files to scan."
-            exit 0
+          fail() { echo "::error file=$1::[SECURITY] $2"; STATUS=1; }
+
+          # --- 1. Sensitive files must never be tracked ----------------------
+          SENSITIVE=$(git ls-files | grep -E '(^|/)\.env$|\.pem$|\.key$|\.p12$|\.pfx$|\.keystore$|(^|/)id_rsa' || true)
+          if [ -n "$SENSITIVE" ]; then
+            while IFS= read -r f; do fail "$f" "Sensitive file is committed to the repo — remove it, add it to .gitignore and rotate the credential"; done <<< "$SENSITIVE"
           fi
 
-          MATCHES=$(printf '%s\n' "$FILES" | xargs grep -InE "${PATTERNS[@]}" -- 2>/dev/null || true)
+          # --- 2. Hardcoded credentials --------------------------------------
+          # Known formats: Google API key, AWS access key, GitHub tokens,
+          # AI-provider keys, Google OAuth secrets, private key blocks,
+          # Slack tokens, MongoDB URIs with embedded credentials.
+          if [ -n "$FILES" ]; then
+            MATCHES=$(printf '%s\n' "$FILES" | xargs grep -InE \
+              -e 'AIza[0-9A-Za-z_-]{35}' \
+              -e 'AKIA[0-9A-Z]{16}' \
+              -e 'gh[pousr]_[A-Za-z0-9]{36}' \
+              -e 'sk-[A-Za-z0-9_-]{20,}' \
+              -e 'GOCSPX-[A-Za-z0-9_-]{28,}' \
+              -e '-----BEGIN (RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----' \
+              -e 'xox[baprs]-[A-Za-z0-9-]{10,}' \
+              -e 'mongodb(\+srv)?://[^/\s:]+:[^/\s@]+@' \
+              -- 2>/dev/null || true)
+            if [ -n "$MATCHES" ]; then
+              while IFS= read -r line; do
+                f=$(echo "$line" | cut -d: -f1)
+                fail "$f" "Hardcoded credential detected — remove it and rotate the secret"
+              done <<< "$MATCHES"
+            fi
+          fi
 
-          if [ -n "$MATCHES" ]; then
-            echo "$MATCHES" | while IFS= read -r line; do
-              FILE=$(echo "$line" | cut -d: -f1)
-              echo "::error file=$FILE::Hardcoded secret detected — remove it and rotate the credential"
-            done
-            echo "$MATCHES"
+          # --- 3. Risky Python patterns (backend + tests) ---------------------
+          PY=$(git ls-files '*.py')
+          if [ -n "$PY" ]; then
+            PY_HITS=$(printf '%s\n' "$PY" | xargs grep -InE \
+              -e '\beval\(' \
+              -e '\bexec\(' \
+              -e 'pickle\.loads?\(' \
+              -e 'yaml\.load\(' \
+              -e 'shell=True' \
+              -e 'verify=False' \
+              -e 'debug=True' \
+              -- 2>/dev/null || true)
+            if [ -n "$PY_HITS" ]; then
+              while IFS= read -r line; do
+                f=$(echo "$line" | cut -d: -f1)
+                fail "$f" "Risky Python pattern detected: $(echo "$line" | cut -d: -f3- | sed 's/^[[:space:]]*//' | cut -c1-80)"
+              done <<< "$PY_HITS"
+            fi
+          fi
+
+          # --- 4. Risky JavaScript / React patterns (XSS sinks etc.) ---------
+          JS=$(git ls-files '*.js' '*.jsx' | grep -v -E '(^|/)dist/' || true)
+          if [ -n "$JS" ]; then
+            JS_HITS=$(printf '%s\n' "$JS" | xargs grep -InE \
+              -e '\beval\(' \
+              -e 'dangerouslySetInnerHTML' \
+              -e '\.innerHTML[[:space:]]*=' \
+              -e 'document\.write\(' \
+              -- 2>/dev/null || true)
+            if [ -n "$JS_HITS" ]; then
+              while IFS= read -r line; do
+                f=$(echo "$line" | cut -d: -f1)
+                fail "$f" "Risky JavaScript/React pattern detected: $(echo "$line" | cut -d: -f3- | sed 's/^[[:space:]]*//' | cut -c1-80)"
+              done <<< "$JS_HITS"
+            fi
+          fi
+
+          # --- Summary --------------------------------------------------------
+          if [ "$STATUS" -ne 0 ]; then
             echo
-            echo "FAIL: hardcoded secrets found in tracked files."
+            echo "FAIL: security scan found problems (see annotations above)."
             exit 1
           fi
-
-          echo "OK: no hardcoded secrets detected in $(echo "$FILES" | wc -l) tracked files."
+          echo "OK: security scan passed —"
+          echo "  [1] no sensitive files tracked"
+          echo "  [2] no hardcoded credentials"
+          echo "  [3] no risky Python patterns"
+          echo "  [4] no risky JavaScript/React patterns"
