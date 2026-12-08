@@ -19,7 +19,7 @@ const useCountdown = (resetAt) => {
   return `${pad(h)}:${pad(m)}:${pad(s)}`;
 };
 
-const ChatInput = ({ quota, locked, isSending, inputText, setInputText, onSubmit }) => {
+const ChatInput = ({ quota, locked, isSending, guest, inputText, setInputText, onSubmit }) => {
   const countdown = useCountdown(quota?.reset_at);
   const remaining = quota ? quota.remaining : null;
   const limit = quota ? quota.limit : 3;
@@ -36,27 +36,38 @@ const ChatInput = ({ quota, locked, isSending, inputText, setInputText, onSubmit
 
   return (
     <div className="dock">
-      {/* Live quota cells — [ QUOTA: n/3 BLOCKS ] */}
+      {/* Live quota cells — [ QUOTA: n/3 BLOCKS ] (guests get a status line instead) */}
       <div className="quota-strip">
-        <div className="quota-cells" aria-label={`Quota: ${remaining ?? limit} of ${limit} blocks remaining`}>
-          <span>
-            [ QUOTA:{' '}
-            {bypass
-              ? 'ADMIN BYPASS'
-              : remaining === null
-                ? `${limit}/${limit}`
-                : `${remaining}/${limit}`}{' '}
-            BLOCKS ]
-          </span>
-          {!bypass &&
-            Array.from({ length: limit }).map((_, i) => (
-              <span
-                key={i}
-                className={`quota-cell${remaining !== null && i < remaining ? '' : ' empty'}`}
-              />
-            ))}
-        </div>
-        <span>{bypass ? '// UNLIMITED' : `RESET: ${quota?.reset_at ? quota.reset_at.slice(0, 10) : '00:00 UTC'}`}</span>
+        {guest ? (
+          <>
+            <div className="quota-cells" aria-label="Guest session — sign in to ask questions">
+              <span>[ GUEST SESSION ]</span>
+            </div>
+            <span className="quota-guest-note">AUTH REQUIRED TO TRANSMIT</span>
+          </>
+        ) : (
+          <>
+            <div className="quota-cells" aria-label={`Quota: ${remaining ?? limit} of ${limit} blocks remaining`}>
+              <span>
+                [ QUOTA:{' '}
+                {bypass
+                  ? 'ADMIN BYPASS'
+                  : remaining === null
+                    ? `${limit}/${limit}`
+                    : `${remaining}/${limit}`}{' '}
+                BLOCKS ]
+              </span>
+              {!bypass &&
+                Array.from({ length: limit }).map((_, i) => (
+                  <span
+                    key={i}
+                    className={`quota-cell${remaining !== null && i < remaining ? '' : ' empty'}`}
+                  />
+                ))}
+            </div>
+            <span>{bypass ? '// UNLIMITED' : `RESET: ${quota?.reset_at ? quota.reset_at.slice(0, 10) : '00:00 UTC'}`}</span>
+          </>
+        )}
       </div>
 
       {/* Composer */}
@@ -78,7 +89,9 @@ const ChatInput = ({ quota, locked, isSending, inputText, setInputText, onSubmit
               ? 'Daily quota exhausted — resets at 00:00 UTC'
               : isSending
                 ? 'Decrypting response...'
-                : 'Ask anything about crypto markets...'
+                : guest
+                  ? 'Try the terminal — sign in to transmit...'
+                  : 'Ask anything about crypto markets...'
           }
         />
         <button type="submit" className="send-btn" disabled={disabled || !inputText.trim()}>
@@ -103,7 +116,9 @@ const ChatInput = ({ quota, locked, isSending, inputText, setInputText, onSubmit
       )}
 
       <div className="hint">
-        ENTER TO TRANSMIT // SHIFT+ENTER FOR NEWLINE // ANSWERS GROUNDED IN LIVE MARKET DATA (BTC, ETH, SOL, AVAX, XRP...) — NOT FINANCIAL ADVICE
+        {guest
+          ? 'ENTER TO TRANSMIT // CHAT IS RESERVED FOR AUTHENTICATED USERS — LOG IN OR REGISTER TO ASK QUESTIONS'
+          : 'ENTER TO TRANSMIT // SHIFT+ENTER FOR NEWLINE // ANSWERS GROUNDED IN LIVE MARKET DATA (BTC, ETH, SOL, AVAX, XRP...) — NOT FINANCIAL ADVICE'}
       </div>
     </div>
   );

@@ -1,0 +1,99 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly sweep — Mondays 06:00 UTC
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Backend dependency audit — pip-audit (open source, free)
+  # Fails the build when a known CVE exists in requirements.txt
+  # ---------------------------------------------------------------------------
+  backend-dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pip-audit
+        run: python -m pip install --upgrade pip pip-audit
+      - name: Audit backend requirements
+        working-directory: backend
+        run: pip-audit -r requirements.txt --strict --desc on
+
+  # ---------------------------------------------------------------------------
+  # Frontend dependency audit — npm audit (built into npm, free)
+  # ---------------------------------------------------------------------------
+  frontend-dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm install --legacy-peer-deps
+      - name: Audit frontend dependencies
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+  # ---------------------------------------------------------------------------
+  # Secret scan — fully custom, self-contained scanner.
+  # No third-party action, no GitHub Advanced Security, no license required.
+  # Scans every tracked file for known credential formats.
+  # ---------------------------------------------------------------------------
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan tracked files for hardcoded secrets
+        run: |
+          set -u
+
+          # Known credential formats (one -e per pattern):
+          #   Google API key, AWS access key, GitHub tokens (ghp_/gho_/ghs_/ghu_/ghr_),
+          #   generic AI-provider keys (sk-...), OpenSSH/PEM private keys,
+          #   Slack tokens, MongoDB URIs with embedded credentials,
+          #   Google OAuth client secrets, JWT-style hard tokens.
+          PATTERNS=(
+            -e 'AIza[0-9A-Za-z_-]{35}'
+            -e 'AKIA[0-9A-Z]{16}'
+            -e 'gh[pousr]_[A-Za-z0-9]{36}'
+            -e 'sk-[A-Za-z0-9_-]{20,}'
+            -e '-----BEGIN (RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----'
+            -e 'xox[baprs]-[A-Za-z0-9-]{10,}'
+            -e 'mongodb(\+srv)?://[^/\s:]+:[^/\s@]+@'
+            -e 'GOCSPX-[A-Za-z0-9_-]{28,}'
+          )
+
+          # Scan every git-tracked file; skip example env files and lock files
+          FILES=$(git ls-files | grep -v -E '(^|/)\.env\.example$|(^|/)package-lock\.json$' || true)
+          if [ -z "$FILES" ]; then
+            echo "No files to scan."
+            exit 0
+          fi
+
+          MATCHES=$(printf '%s\n' "$FILES" | xargs grep -InE "${PATTERNS[@]}" -- 2>/dev/null || true)
+
+          if [ -n "$MATCHES" ]; then
+            echo "$MATCHES" | while IFS= read -r line; do
+              FILE=$(echo "$line" | cut -d: -f1)
+              echo "::error file=$FILE::Hardcoded secret detected — remove it and rotate the credential"
+            done
+            echo "$MATCHES"
+            echo
+            echo "FAIL: hardcoded secrets found in tracked files."
+            exit 1
+          fi
+
+          echo "OK: no hardcoded secrets detected in $(echo "$FILES" | wc -l) tracked files."

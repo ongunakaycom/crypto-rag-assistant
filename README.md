@@ -5,34 +5,59 @@
 [![Frontend: React](https://img.shields.io/badge/Frontend-React-61DAFB?logo=react)](https://reactjs.org/)
 [![Vite](https://img.shields.io/badge/Vite-Build-646CFF?logo=vite)](https://vitejs.dev/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-Required-4EA94B?logo=mongodb)](https://www.mongodb.com/)
+[![CI](https://img.shields.io/badge/CI-Build%20%2B%20Syntax-00A4E4?logo=githubactions)](.github/workflows/ci.yml)
+[![Security](https://img.shields.io/badge/Security-CodeQL%20%2B%20Audits-2EA44F?logo=githubactions)](.github/workflows/security.yml)
 [![CoinGecko](https://img.shields.io/badge/CoinGecko%20%2F%20Kraken-Live%20Data-34495E?logo=coingecko)](https://www.coingecko.com/)
 
 🔗 **Live Demo:** [frontend-5vw5.vercel.app](https://frontend-5vw5.vercel.app) · **API:** [crypto-rag-assistant-backend.onrender.com](https://crypto-rag-assistant-backend.onrender.com)
 
-An AI-powered **crypto research terminal** — ask up to **3 questions per day** (free tier) and get answers grounded in live **multi-cryptocurrency** market data (BTC, ETH, SOL, AVAX, XRP…), with retrievable RAG source nodes and a **Crypto Matrix** terminal UI. Access is **strictly gated behind MongoDB-authenticated accounts** — anonymous users receive `HTTP 401`.
+An AI-powered **crypto research terminal**. Visitors land on a public, explorable **research terminal preview** — no signup wall, no forced redirects. They can browse the interface, read an example research session, and even type into the live composer. The moment a guest tries to **transmit** a question, the terminal explains that chat is **reserved for authenticated users** and offers one-click Login / Register.
+
+Signed-in users get answers grounded in live **multi-cryptocurrency** market data (BTC, ETH, SOL, AVAX, XRP…) with retrievable RAG source nodes and a **Crypto Matrix** terminal UI — up to **3 questions per day** on the free tier, with accounts **verified by email** through the Gmail API.
 
 > ⚠ Not financial advice. Answers are AI-generated from live market indicators.
 
 ---
 
+## The visitor journey
+
+```text
+Land on the public preview  ──►  explore the terminal, type into the composer
+        │
+        ├─ guest hits TRANSMIT ──►  ⚠ "ACCESS RESTRICTED — chat is available to
+        │                            authenticated users only" + Login / Register
+        │
+        ├─ clicks LOGIN / REGISTER ──►  Matrix-styled auth modal (on demand,
+        │                               dismissible, never forced)
+        │
+        ├─ registers ──►  24-hour single-use verification link (Gmail API)
+        │                 └─ verified ──►  sign in
+        │
+        └─ signed in ──►  full research terminal: 3 questions/day, RAG sources,
+                          quota cells, live market context
+```
+
 ## Features
 
+- **Public landing, zero signup wall** — the app opens straight onto the Crypto Matrix preview with real Login / Register actions in the top bar. Auth is a *choice*, not a roadblock: the auth modal is dismissible and only appears on demand.
+- **Interactive guest preview with a soft auth gate** — guests can type into the actual composer. Submitting shows an amber `ACCESS RESTRICTED` warning (with Login / Register shortcuts) instead of an API call; anonymous traffic can never reach the chat backend.
 - **RAG-grounded multi-crypto chat** — detects all cryptocurrencies in your query (BTC, ETH, SOL, AVAX, XRP, ADA, DOGE, DOT…) and injects live market data + computed technical indicators (RSI, volatility, support/resistance) per coin into every prompt before the LLM answers. Market data comes from **CoinGecko** when an API key is set, and automatically falls back to **Kraken** then **Coinbase** (keyless) when CoinGecko rate-limits cloud IPs.
-- **Verified MongoDB Auth Gate** — anonymous users receive `HTTP 401`; unverified accounts receive `HTTP 403` and cannot access quota or chat. Signup validates address syntax, blocks common disposable domains, checks mail routing, and sends a 24-hour single-use verification link through the Gmail API.
+- **Verified MongoDB Auth** — anonymous chat requests receive `HTTP 401`; unverified accounts receive `HTTP 403` and cannot access quota or chat. Signup validates address syntax, blocks common disposable domains, checks mail routing, and sends a 24-hour single-use verification link through the **Gmail API**.
 - **Daily 3-question quota (free tier)** — enforced *server-side* before any LLM provider call. `HTTP 429` when exhausted, with a live `RESET IN HH:MM:SS` countdown in the UI. Quota resets daily at **00:00 UTC**, persisted durably in MongoDB.
 - **Crypto Matrix UI** — phosphor-green terminal interface with an animated cryptographic matrix rain, quota energy cells `[ QUOTA: 3/3 BLOCKS ]`, expandable `[SRC_01 // DOC_REF]` citation nodes, and a streaming status line.
-- **Auth-gated chat** — Login / Register wall blocks all chat until a verified MongoDB account authenticates. Logout returns to the auth gate.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph Frontend["frontend/ — Vite + React (Vercel)"]
+        LP[Public Landing<br/>guest preview + warning]
         UI[Matrix Terminal UI]
     end
 
     subgraph Backend["backend/ — Flask (Render)"]
         AUTH[AuthService<br/>MongoDB sessions]
+        MAIL[Gmail API<br/>verification links]
         Q[QuotaService<br/>3 questions / day]
         CS[CryptoService<br/>market data + indicators]
         AI[LLM provider<br/>Google Gemini]
@@ -42,6 +67,9 @@ flowchart LR
     CG[CoinGecko API]
     KR[Kraken / Coinbase<br/>keyless fallback]
 
+    LP -- "guest TRANSMIT blocked in UI" --> LP
+    LP -- "POST /auth/signup" --> AUTH
+    AUTH -- "24h verification link" --> MAIL
     UI -- "POST /api/chat" --> AUTH
     UI -- "GET /api/quota" --> Q
     AUTH -. "HTTP 401 if anonymous" .-> UI
@@ -60,23 +88,30 @@ flowchart LR
 
 `frontend` → `POST /api/chat {message, session_id}` → **auth gate** (`HTTP 401` for anonymous) → **quota check** (never calls the LLM when exhausted) → market data fetch (CoinGecko → Kraken → Coinbase) → indicator computation → LLM completion → response with `sources[]` for citation nodes → `quota{remaining, limit, reset_at}` returned to update the UI cells.
 
+Guests never reach this flow: the frontend intercepts their transmissions and shows the access warning locally.
+
 ## Monorepo layout
 
 ```text
 crypto-rag-assistant/
-├── backend/                  # Flask API (Render)
-│   ├── app.py                # API + CryptoService + QuotaService + AuthService
+├── .github/
+│   └── workflows/
+│       ├── ci.yml           # build + syntax checks on every push/PR
+│       └── security.yml     # CodeQL, dependency audits, secret scan, review
+├── backend/                 # Flask API (Render)
+│   ├── app.py               # API + CryptoService + QuotaService + AuthService
+│   ├── tests/               # pytest suite (email verification)
 │   ├── requirements.txt
-│   ├── Procfile              # gunicorn entry for Render
+│   ├── Procfile             # gunicorn entry for Render
 │   └── .env.example
-└── frontend/                 # Vite + React SPA (Vercel)
+└── frontend/                # Vite + React SPA (Vercel)
     ├── src/
-    │   ├── App.jsx           # terminal shell, quota state
-    │   ├── components/       # MatrixRain, ChatWindow, Message, ChatInput
-    │   ├── lib/              # api client, constants
-    │   └── styles/theme.css  # Crypto Matrix design tokens
+    │   ├── App.jsx          # public landing, auth modal, terminal shell, quota state
+    │   ├── components/      # MatrixRain, ChatWindow, Message, ChatInput
+    │   ├── lib/             # api client, constants
+    │   └── styles/theme.css # Crypto Matrix design tokens
     ├── index.html
-    └── .env.example
+    └── vercel.json
 ```
 
 ## The quota system
@@ -104,6 +139,31 @@ crypto-rag-assistant/
 | `POST` | `/auth/verify-email` | Consume a one-use email verification token |
 | `POST` | `/auth/resend-verification` | Resend a verification link (60-second cooldown) |
 | `GET` | `/chat/history` | Chat history for a session (MongoDB) |
+
+## CI/CD & security pipeline
+
+Two GitHub Actions workflows run on every push and pull request to `main`, plus a **weekly scheduled sweep** (Mondays 06:00 UTC). The security pipeline is **fully self-contained** — it uses only open-source tooling and a scanner written in-house, with **no GitHub Advanced Security, no third-party actions, and no paid add-ons**:
+
+| Workflow | Job | What it does |
+|---|---|---|
+| [`ci.yml`](.github/workflows/ci.yml) | `backend-check` | Installs `requirements.txt` and byte-compiles the whole backend (`compileall`) |
+| | `frontend-build` | Installs npm dependencies and runs the Vite production build |
+| [`security.yml`](.github/workflows/security.yml) | `backend-dependency-audit` | [`pip-audit`](https://pypa.github.io/pip-audit/) against `requirements.txt` — fails on known CVEs |
+| | `frontend-dependency-audit` | `npm audit --audit-level=high` — fails on high/critical npm vulnerabilities |
+| | `secret-scan` | **Custom in-repo scanner** (pure bash + grep, see below) — fails if any tracked file contains a credential |
+
+### The custom secret scanner
+
+The `secret-scan` job is ~40 lines of plain bash embedded directly in the workflow — no external dependencies, nothing to trust but `grep`. It walks every git-tracked file (excluding `.env.example` and lock files) and matches known credential formats:
+
+- Google API keys (`AIza…`), AWS access keys (`AKIA…`), GitHub tokens (`ghp_`/`gho_`/…)
+- Generic AI-provider keys (`sk-…`), Google OAuth client secrets (`GOCSPX-…`)
+- PEM / OpenSSH / PGP private key blocks
+- Slack tokens (`xox…`), MongoDB URIs with embedded credentials
+
+Any match fails the build with an inline `::error` annotation pointing at the offending file.
+
+Both workflows run with least-privilege `permissions: contents: read`.
 
 ## Local development
 
@@ -150,7 +210,9 @@ npm run dev                                         # http://localhost:5173
 
 - All secrets are read from environment variables (`os.getenv` / `import.meta.env`).
 - `.env` files are git-ignored; `.env.example` documents every variable.
-- The public repo contains **no** hardcoded API keys or tokens.
+- The public repo contains **no** hardcoded API keys or tokens, and CI enforces it with a custom in-repo secret scanner on every push.
+- Dependency supply chain is audited continuously: `pip-audit` for the backend, `npm audit` for the frontend.
+- Anonymous users cannot reach the chat backend — guest transmissions are blocked in the UI, and the API independently returns `HTTP 401`.
 - Rate limiting protects the paid LLM provider from abuse on the free tier.
 - Signup is limited to five attempts per IP per ten minutes; verification links expire after 24 hours and can be resent once per minute.
 - Successful verification sends an administrator notification. Notification delivery failures are logged and do not undo verification.

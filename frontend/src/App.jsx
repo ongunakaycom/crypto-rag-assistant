@@ -7,12 +7,16 @@ import { fetchQuota, sendChatMessage, getToken, setToken, clearAuth, getMe, sign
 let msgCounter = 0;
 const nextId = () => `m-${Date.now()}-${msgCounter++}`;
 
-const PublicPreview = () => (
-  <div className="public-preview" aria-hidden="true">
+const PublicPreview = ({ onLogin, onRegister, onGuestSubmit, guestWarning, inputText, setInputText }) => (
+  <div className="public-preview">
     <header className="preview-topbar">
       <div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div>
       <span className="preview-topbar-label">AI CRYPTO RESEARCH TERMINAL</span>
-      <span className="preview-live"><i /> LIVE MARKET CONTEXT</span>
+      <div className="preview-topbar-actions">
+        <span className="preview-live"><i /> LIVE MARKET CONTEXT</span>
+        <button type="button" className="preview-cta ghost" onClick={onLogin}>LOGIN</button>
+        <button type="button" className="preview-cta" onClick={onRegister}>REGISTER</button>
+      </div>
     </header>
 
     <main className="preview-layout">
@@ -35,7 +39,26 @@ const PublicPreview = () => (
           <p>Start with the recent trend, then compare momentum, volatility, and nearby support or resistance. The assistant brings those signals together with current market context.</p>
           <div className="preview-answer-tags"><span>BTC</span><span>RSI</span><span>VOLATILITY</span><span>SOURCES</span></div>
         </div>
-        <div className="preview-input">Ask a question about crypto… <span>LOGIN REQUIRED</span></div>
+        {guestWarning && (
+          <div className="guest-warning" role="alert">
+            <span className="guest-warning-icon">⚠</span>
+            <p className="guest-warning-text">
+              <b>ACCESS RESTRICTED</b> — Chat is available to authenticated users only.
+              Create a free verified account or log in to ask questions.
+            </p>
+            <div className="guest-warning-actions">
+              <button type="button" onClick={onLogin}>LOGIN</button>
+              <button type="button" onClick={onRegister}>REGISTER</button>
+            </div>
+          </div>
+        )}
+        <ChatInput
+          guest
+          isSending={false}
+          inputText={inputText}
+          setInputText={setInputText}
+          onSubmit={onGuestSubmit}
+        />
       </section>
     </main>
 
@@ -50,7 +73,7 @@ const PublicPreview = () => (
 // ---------------------------------------------------------------------------
 // Auth form — Matrix themed Login / Register gate
 // ---------------------------------------------------------------------------
-const AuthForm = ({ mode, onAuth, onModeChange, onPending }) => {
+const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -90,8 +113,16 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending }) => {
   const isRegister = mode === 'register';
 
   return (
-    <div className="auth-overlay" aria-hidden="false" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <div
+      className="auth-overlay"
+      aria-hidden="false"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-title"
+      onClick={(e) => { if (onClose && e.target === e.currentTarget) onClose(); }}
+    >
       <div className="auth-card">
+        {onClose && <button type="button" className="auth-close" aria-label="Close" onClick={onClose}>✕</button>}
         <div className="auth-header">
           <div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div>
           <h2 id="auth-title">{isRegister ? 'TERMINAL REGISTER' : 'TERMINAL LOGIN'}</h2>
@@ -175,6 +206,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState(null); // 'login' | 'register' | null
+  const [guestWarning, setGuestWarning] = useState(false);
   const [pendingEmail, setPendingEmail] = useState('');
   const [resendSeconds, setResendSeconds] = useState(0);
   const [resendMessage, setResendMessage] = useState('');
@@ -290,6 +322,7 @@ export default function App() {
     if (!userData) return;
     setUser(userData);
     setAuthMode(null);
+    setGuestWarning(false);
   }, []);
 
   const handleLogout = useCallback(async () => {
@@ -298,7 +331,8 @@ export default function App() {
     setMessages([]);
     setInputText('');
     setQuota(null);
-    setAuthMode('login');
+    setGuestWarning(false);
+    setAuthMode(null); // land on the public preview, no forced login wall
   }, []);
 
   // -------------------------------------------------------------------------
@@ -323,6 +357,13 @@ export default function App() {
   const handleSubmit = useCallback(async () => {
     const text = inputText.trim();
     if (!text || isSending || locked) return;
+
+    // Guest (not signed in): block the transmission and explain why.
+    if (!user) {
+      setInputText('');
+      setGuestWarning(true);
+      return;
+    }
 
     setInputText('');
     setMessages((prev) => [...prev, { id: nextId(), sender: 'user', text, timestamp: Date.now() }]);
@@ -402,14 +443,32 @@ export default function App() {
     );
   }
 
-  // Not authenticated yet — show Matrix login/register gate
+  // Not signed in — public landing with a live, explorable terminal preview.
+  // The chat input is interactive but transmissions are blocked for guests;
+  // the login/register modal opens on demand, never forced.
   if (!user && authLoading === false) {
     return (
       <>
         <MatrixRain />
         <div className="matrix-grid" aria-hidden="true" />
-        <PublicPreview />
-        {pendingEmail ? <><div className="auth-overlay"><div className="auth-card"><div className="auth-header"><div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div><h2>CHECK YOUR INBOX TO VERIFY IDENTITY</h2><p className="auth-sub">Verification link sent to {pendingEmail}</p></div>{resendMessage && <div className="auth-sub">{resendMessage}</div>}<button className="auth-btn" disabled={resendSeconds > 0} onClick={handleResend}>RESEND VERIFICATION LINK{resendSeconds > 0 ? ` (${resendSeconds}s)` : ''}</button><div className="auth-toggle"><button className="auth-link" onClick={() => { setPendingEmail(''); setAuthMode('login'); }}>BACK TO LOGIN</button></div></div></div></> : <AuthForm mode={authMode || 'login'} onAuth={handleAuth} onModeChange={setAuthMode} onPending={startPending} />}
+        <PublicPreview
+          onLogin={() => setAuthMode('login')}
+          onRegister={() => setAuthMode('register')}
+          onGuestSubmit={handleSubmit}
+          guestWarning={guestWarning}
+          inputText={inputText}
+          setInputText={setInputText}
+        />
+        {pendingEmail && <><div className="auth-overlay"><div className="auth-card"><div className="auth-header"><div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div><h2>CHECK YOUR INBOX TO VERIFY IDENTITY</h2><p className="auth-sub">Verification link sent to {pendingEmail}</p></div>{resendMessage && <div className="auth-sub">{resendMessage}</div>}<button className="auth-btn" disabled={resendSeconds > 0} onClick={handleResend}>RESEND VERIFICATION LINK{resendSeconds > 0 ? ` (${resendSeconds}s)` : ''}</button><div className="auth-toggle"><button className="auth-link" onClick={() => { setPendingEmail(''); setAuthMode('login'); }}>BACK TO LOGIN</button></div></div></div></>}
+        {authMode && (
+          <AuthForm
+            mode={authMode}
+            onAuth={handleAuth}
+            onModeChange={setAuthMode}
+            onPending={startPending}
+            onClose={() => setAuthMode(null)}
+          />
+        )}
       </>
     );
   }
