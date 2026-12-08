@@ -5,9 +5,9 @@ import math
 import os
 import re
 import secrets
-import smtplib
 import socket
 import uuid
+import base64
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from urllib.parse import quote
@@ -60,11 +60,11 @@ class Config:
     # --- Free tier quota ---
     DAILY_QUESTION_LIMIT = int(os.getenv("DAILY_QUESTION_LIMIT", "3"))
     ADMIN_BYPASS_KEY = os.getenv("ADMIN_BYPASS_KEY")
-    SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
-    SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
-    SMTP_USER = os.getenv("SMTP_USER", "")
-    SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
-    SMTP_FROM_NAME = os.getenv("SMTP_FROM_NAME", "Crypto RAG Assistant")
+    GMAIL_SENDER = os.getenv("GMAIL_SENDER", "")
+    GMAIL_CLIENT_ID = os.getenv("GMAIL_CLIENT_ID", "")
+    GMAIL_CLIENT_SECRET = os.getenv("GMAIL_CLIENT_SECRET", "")
+    GMAIL_REFRESH_TOKEN = os.getenv("GMAIL_REFRESH_TOKEN", "")
+    GMAIL_FROM_NAME = os.getenv("GMAIL_FROM_NAME", "Crypto RAG Assistant")
     ADMIN_NOTIFY_EMAIL = os.getenv("ADMIN_NOTIFY_EMAIL", "info@ongunakay.com")
 
 
@@ -110,18 +110,32 @@ def validate_email_address(email):
 
 
 def send_email(to_email, subject, text_body, html_body):
-    if not Config.SMTP_USER or not Config.SMTP_PASSWORD:
-        raise RuntimeError("SMTP_USER and SMTP_PASSWORD must be configured")
+    required = (Config.GMAIL_SENDER, Config.GMAIL_CLIENT_ID, Config.GMAIL_CLIENT_SECRET, Config.GMAIL_REFRESH_TOKEN)
+    if not all(required):
+        raise RuntimeError("GMAIL_SENDER, GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET and GMAIL_REFRESH_TOKEN must be configured")
+    token_response = requests.post(
+        "https://oauth2.googleapis.com/token",
+        data={"client_id": Config.GMAIL_CLIENT_ID, "client_secret": Config.GMAIL_CLIENT_SECRET,
+              "refresh_token": Config.GMAIL_REFRESH_TOKEN, "grant_type": "refresh_token"},
+        timeout=15,
+    )
+    token_response.raise_for_status()
+    access_token = token_response.json().get("access_token")
+    if not access_token:
+        raise RuntimeError("Google OAuth response did not contain an access token")
     message = EmailMessage()
     message["Subject"] = subject
-    message["From"] = f"{Config.SMTP_FROM_NAME} <{Config.SMTP_USER}>"
+    message["From"] = f"{Config.GMAIL_FROM_NAME} <{Config.GMAIL_SENDER}>"
     message["To"] = to_email
     message.set_content(text_body)
     message.add_alternative(html_body, subtype="html")
-    with smtplib.SMTP(Config.SMTP_HOST, Config.SMTP_PORT, timeout=15) as smtp:
-        smtp.starttls()
-        smtp.login(Config.SMTP_USER, Config.SMTP_PASSWORD)
-        smtp.send_message(message)
+    raw_message = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
+    response = requests.post(
+        "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"raw": raw_message}, timeout=20,
+    )
+    response.raise_for_status()
 
 
 # =========================================================
@@ -657,7 +671,7 @@ class AuthService:
         try:
             send_verification_email(email, raw_token)
         except Exception as exc:
-            print(f"[SMTP ERROR] Verification email delivery failed: {exc}")
+            print(f"[GMAIL API ERROR] Verification email delivery failed: {exc}")
             self.users.delete_one({"_id": user_id, "is_verified": False})
             return {"success": False, "error": "Verification email could not be sent. Please try again later."}, 502
 
@@ -731,7 +745,7 @@ class AuthService:
                 f"A new user verified their account.\nEmail: {user['email']}\nRegistered (UTC): {created_text}\nIP: {ip}\nVerified: yes",
                 f"<h2>New verified user</h2><p>Email: {safe_email}</p><p>Registered (UTC): {html.escape(created_text)}</p><p>IP: {html.escape(ip)}</p><p>Verified: yes</p>")
         except Exception as exc:
-            print(f"[SMTP ERROR] Admin notification failed: {exc}")
+            print(f"[GMAIL API ERROR] Admin notification failed: {exc}")
         return {"success": True, "message": "IDENTITY VERIFIED // ACCESS GRANTED"}, 200
 
     def resend_verification(self, email):
@@ -749,7 +763,7 @@ class AuthService:
         try:
             send_verification_email(user["email"], raw_token)
         except Exception as exc:
-            print(f"[SMTP ERROR] Resend failed: {exc}")
+            print(f"[GMAIL API ERROR] Resend failed: {exc}")
             return {"success": False, "error": "Verification email could not be sent. Please try again later."}, 502
         return {"success": True, "message": "Verification link sent."}, 200
 
