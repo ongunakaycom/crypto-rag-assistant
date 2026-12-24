@@ -11,3 +11,6 @@ pymongo[srv]>=4.20.2,<5.0
 # === HTTP (CoinGecko + Gemini REST) ===
 requests==2.34.2
 dnspython>=2.9.2,<3.0
+
+# === Google Identity Services (OAuth2 ID token verification) ===
+google-auth==2.23.4

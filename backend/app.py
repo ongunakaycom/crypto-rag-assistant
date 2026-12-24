@@ -20,6 +20,13 @@ from pymongo import MongoClient
 from werkzeug.security import generate_password_hash, check_password_hash
 
 try:
+    from google.oauth2 import id_token as google_id_token
+    from google.auth.transport import requests as google_requests
+except ImportError:  # pragma: no cover - google-auth is a required dependency
+    google_id_token = None
+    google_requests = None
+
+try:
     import dns.resolver
 except ImportError:
     dns = None
@@ -66,6 +73,11 @@ class Config:
     GMAIL_REFRESH_TOKEN = os.getenv("GMAIL_REFRESH_TOKEN", "")
     GMAIL_FROM_NAME = os.getenv("GMAIL_FROM_NAME", "Crypto RAG Assistant")
     ADMIN_NOTIFY_EMAIL = os.getenv("ADMIN_NOTIFY_EMAIL", "info@ongunakay.com")
+
+    # Google OAuth2 / Google Identity Services client ID.
+    # Prefer GOOGLE_CLIENT_ID env var; local dev may fall back to reading the
+    # client_secret_*.json file only when the env var is unset.
+    GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 
 
 DISPOSABLE_EMAIL_DOMAINS = {
@@ -700,7 +712,9 @@ class AuthService:
 
         email = email.strip().lower()
         user = self.users.find_one({"email": email})
-        if not user or not check_password_hash(user["password_hash"], password):
+        # OAuth-only users (Google sign-in) have no usable password hash and
+        # must sign in via /auth/google, not /auth/login.
+        if not user or not user.get("password_hash") or not check_password_hash(user["password_hash"], password):
             return {"success": False, "error": "Email veya şifre yanlış"}, 401
         if user.get("is_verified") is not True:
             return {"success": False, "error": "EMAIL_NOT_VERIFIED", "message": "Please verify your email address before logging in."}, 403
@@ -1060,6 +1074,78 @@ def health():
 
 
 # =========================================================
+# GOOGLE IDENTITY SERVICES (OAuth2 ID token verification)
+# =========================================================
+def _get_google_client_id():
+    """Resolve the Google OAuth client ID.
+
+    Production: GOOGLE_CLIENT_ID env var (set on Render).
+    Local dev fallback: read backend/client_secret_*.json only when the env var
+    is unset. The secret file is gitignored and never read for its secret.
+    """
+    cid = Config.GOOGLE_CLIENT_ID
+    if cid:
+        return cid
+    try:
+        import glob as _glob
+        import json as _json
+        for pattern in ("client_secret_*.json", "backend/client_secret_*.json"):
+            for path in _glob.glob(pattern):
+                with open(path, "r", encoding="utf-8") as f:
+                    data = _json.load(f)
+                web = data.get("web", {})
+                if web.get("client_id"):
+                    return web["client_id"]
+                if data.get("client_id"):
+                    return data["client_id"]
+    except Exception:
+        pass
+    return None
+
+
+def verify_google_id_token(credential):
+    """Verify a Google Identity Services ID token.
+
+    Returns (profile_dict, None) on success or (None, error_message) on failure.
+    Checks signature, expiry, audience, issuer and email_verified.
+    """
+    if google_id_token is None or google_requests is None:
+        return None, "Google OAuth library is not available on the server."
+    client_id = _get_google_client_id()
+    if not client_id:
+        return None, "Google OAuth is not configured on the server."
+    if not credential or not isinstance(credential, str):
+        return None, "Google kimlik jetarı eksik."
+    try:
+        req = google_requests.Request()
+        info = google_id_token.verify_oauth2_token(credential, req, audience=client_id)
+    except Exception:
+        return None, "Invalid Google ID token."
+    if info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        return None, "Invalid token issuer."
+    # Per Google Identity Services, the ID token's audience must match our
+    # OAuth client ID. (verify_oauth2_token also enforces this when audience is
+    # passed; this is an explicit defense-in-depth check.)
+    aud = info.get("aud")
+    if isinstance(aud, list):
+        aud_ok = client_id in aud
+    else:
+        aud_ok = aud == client_id
+    if not aud_ok:
+        return None, "Invalid token audience."
+    if not info.get("email_verified"):
+        return None, "Google email is not verified."
+    email = info.get("email")
+    if not email:
+        return None, "Google account has no email address."
+    return {
+        "email": str(email).strip().lower(),
+        "name": (info.get("name") or str(email).split("@")[0]).strip(),
+        "photoURL": info.get("picture"),
+    }, None
+
+
+# =========================================================
 # AUTH
 # =========================================================
 @app.route("/auth/signup", methods=["POST"])
@@ -1125,6 +1211,70 @@ def auth_login():
 
     result, status = auth_service.login(email, password)
     return jsonify(result), status
+
+
+@app.route("/auth/google", methods=["POST"])
+def auth_google():
+    if auth_service.users is None:
+        return jsonify({"success": False, "error": "Veritabanı bağlantısı yok"}), 503
+
+    data = request.get_json(silent=True) or {}
+    credential = data.get("credential") or ""
+    if not credential:
+        return jsonify({"success": False, "error": "Google kimlik jetarı eksik."}), 400
+
+    profile, err = verify_google_id_token(credential)
+    if err:
+        return jsonify({"success": False, "error": err}), 401
+
+    email = profile["email"]
+    name = profile["name"]
+    photoURL = profile.get("photoURL")
+    now = datetime.utcnow()
+
+    user = auth_service.users.find_one({"email": email})
+    if not user:
+        # New user: create record, email already verified by Google.
+        user_id = str(uuid.uuid4())
+        doc = {
+            "_id": user_id,
+            "email": email,
+            "name": name or email.split("@")[0],
+            "photoURL": photoURL,
+            "password_hash": None,  # OAuth-only — no password login via /auth/login
+            "created_at": now,
+            "is_verified": True,
+            "verification_token_hash": None,
+            "verification_expires_at": None,
+            "verification_last_sent_at": None,
+            "oauth_provider": "google",
+        }
+        auth_service.users.insert_one(doc)
+        user = auth_service.users.find_one({"_id": user_id})
+    else:
+        # Existing user: Google verified ownership of this exact Gmail address.
+        update = {"$set": {"is_verified": True, "oauth_provider": "google"}}
+        if photoURL:
+            update["$set"]["photoURL"] = photoURL
+        if not user.get("name"):
+            update["$set"]["name"] = name or email.split("@")[0]
+        unset_keys = []
+        for key in ("verification_token_hash", "verification_expires_at", "verification_last_sent_at"):
+            if key in user:
+                unset_keys.append(key)
+        if unset_keys:
+            update["$unset"] = {key: "" for key in unset_keys}
+        auth_service.users.update_one({"_id": user["_id"]}, update)
+        user = auth_service.users.find_one({"_id": user["_id"]})
+
+    token = str(uuid.uuid4())
+    auth_service.sessions.insert_one({
+        "token": token,
+        "user_id": user["_id"],
+        "created_at": now,
+    })
+
+    return jsonify({"success": True, "token": token, "user": auth_service._public_user(user)}), 200
 
 
 @app.route("/auth/me", methods=["GET"])

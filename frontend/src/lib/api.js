@@ -68,41 +68,50 @@ export const fetchQuota = async () => {
   }
 };
 
+// Cold-start timeout for auth endpoints (Render free tier can take 30-50s to wake).
+const AUTH_TIMEOUT_MS = 65000;
+
+// POST with a generous cold-start timeout and a normalized { ok, status, ...data } shape.
+const postWithTimeout = async (url, body) => {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, ...data };
+  } catch {
+    clearTimeout(timeoutId);
+    return { ok: false, status: 'error', error: 'Connection error. Check your network.' };
+  }
+};
+
 // ----------------------------------------------------------
 // POST /auth/signup  ->  { success, token, user }
 // ----------------------------------------------------------
 export const signup = async (email, password, name = '') => {
-  try {
-    const res = await fetch(`${API_URL}/auth/signup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, name }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      return { ok: false, status: 'error', error: data.error || `Signup failed (${res.status}).` };
-    }
-    return { ...data, status: res.status };
-  } catch {
-    return { ok: false, status: 'error', error: 'Connection error. Check your network.' };
-  }
+  return postWithTimeout(`${API_URL}/auth/signup`, { email, password, name });
 };
 
 // ----------------------------------------------------------
 // POST /auth/login  ->  { success, token, user }
 // ----------------------------------------------------------
 export const login = async (email, password) => {
+  return postWithTimeout(`${API_URL}/auth/login`, { email, password });
+};
+
+// ----------------------------------------------------------
+// POST /auth/google  ->  { success, token, user }
+// Google Identity Services ID token credential.
+// ----------------------------------------------------------
+export const googleLogin = async (credential) => {
   try {
-    const res = await fetch(`${API_URL}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      return { ok: false, status: 'error', error: data.error || `Login failed (${res.status}).` };
-    }
-    return { ...data, status: res.status };
+    return await postWithTimeout(`${API_URL}/auth/google`, { credential });
   } catch {
     return { ok: false, status: 'error', error: 'Connection error. Check your network.' };
   }
