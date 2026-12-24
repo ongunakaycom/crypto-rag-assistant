@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#0066FF" stop-opacity="0.5" />
+      <stop offset="100%" stop-color="#050B14" stop-opacity="0" />
+    </radialGradient>
+    <filter id="cyan-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="14" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <!-- Dark navy chassis background -->
+  <rect width="1024" height="1024" fill="#050B14" />
+
+  <!-- Outer cyan ring -->
+  <circle cx="512" cy="512" r="430" fill="none" stroke="#00E5FF" stroke-width="10" opacity="0.55" />
+
+  <!-- Inner electric blue ring -->
+  <circle cx="512" cy="512" r="340" fill="none" stroke="#0066FF" stroke-width="8" opacity="0.75" />
+
+  <!-- Telemetry scan lines -->
+  <path d="M 512 82 A 430 430 0 0 1 942 512 M 182 512 A 430 430 0 0 1 512 942" fill="none" stroke="#00E5FF" stroke-width="2" opacity="0.25" />
+
+  <!-- AI bot head (chassis) -->
+  <circle cx="512" cy="512" r="200" fill="#08111F" stroke="#00E5FF" stroke-width="6" opacity="0.95" />
+
+  <!-- Left eye -->
+  <circle cx="410" cy="470" r="46" fill="none" stroke="#00E5FF" stroke-width="6" />
+  <circle cx="410" cy="470" r="18" fill="#00E5FF" filter="url(#cyan-glow)" />
+  <circle cx="410" cy="470" r="6" fill="#FFFFFF" />
+
+  <!-- Right eye -->
+  <circle cx="614" cy="470" r="46" fill="none" stroke="#00E5FF" stroke-width="6" />
+  <circle cx="614" cy="470" r="18" fill="#00E5FF" filter="url(#cyan-glow)" />
+  <circle cx="614" cy="470" r="6" fill="#FFFFFF" />
+
+  <!-- Core glow ring around eyes -->
+  <circle cx="512" cy="470" r="110" fill="none" stroke="#0066FF" stroke-width="4" opacity="0.6" />
+
+  <!-- Bottom signal pulses -->
+  <circle cx="512" cy="760" r="70" fill="none" stroke="#0066FF" stroke-width="5" opacity="0.5" />
+  <circle cx="512" cy="760" r="100" fill="none" stroke="#00E5FF" stroke-width="2" opacity="0.3" />
+
+  <!-- Corner telemetry ticks -->
+  <path d="M 130 130 L 210 130 L 210 210" fill="none" stroke="#00E5FF" stroke-width="8" stroke-linecap="round" />
+  <path d="M 814 130 L 920 130 L 920 210" fill="none" stroke="#0066FF" stroke-width="8" stroke-linecap="round" />
+  <path d="M 130 814 L 210 814 L 210 920" fill="none" stroke="#0066FF" stroke-width="8" stroke-linecap="round" />
+  <path d="M 814 814 L 920 814 L 920 920" fill="none" stroke="#00E5FF" stroke-width="8" stroke-linecap="round" />
+</svg>
