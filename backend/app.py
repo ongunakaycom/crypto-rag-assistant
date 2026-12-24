@@ -8,6 +8,7 @@ import secrets
 import socket
 import uuid
 import base64
+import logging
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from urllib.parse import quote
@@ -25,6 +26,9 @@ try:
 except ImportError:  # pragma: no cover - google-auth is a required dependency
     google_id_token = None
     google_requests = None
+
+logger = logging.getLogger(__name__)
+
 
 try:
     import dns.resolver
@@ -1113,13 +1117,24 @@ def verify_google_id_token(credential):
         return None, "Google OAuth library is not available on the server."
     client_id = _get_google_client_id()
     if not client_id:
+        logger.warning("auth.google: not_configured")
         return None, "Google OAuth is not configured on the server."
     if not credential or not isinstance(credential, str):
+        logger.warning("auth.google: missing_credential")
         return None, "Google kimlik jetarı eksik."
     try:
         req = google_requests.Request()
         info = google_id_token.verify_oauth2_token(credential, req, audience=client_id)
-    except Exception:
+    except Exception as exc:
+        reason = str(exc or "").lower()
+        if "expired" in reason:
+            logger.warning("auth.google: token_expired")
+        elif "audience" in reason or "wrong audience" in reason:
+            logger.warning("auth.google: audience_mismatch")
+        elif "issuer" in reason:
+            logger.warning("auth.google: issuer_mismatch")
+        else:
+            logger.warning("auth.google: invalid_token (%s)", type(exc).__name__)
         return None, "Invalid Google ID token."
     if info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
         return None, "Invalid token issuer."
@@ -1221,6 +1236,7 @@ def auth_google():
     data = request.get_json(silent=True) or {}
     credential = data.get("credential") or ""
     if not credential:
+        logger.warning("auth.google: missing_body_credential")
         return jsonify({"success": False, "error": "Google kimlik jetarı eksik."}), 400
 
     profile, err = verify_google_id_token(credential)

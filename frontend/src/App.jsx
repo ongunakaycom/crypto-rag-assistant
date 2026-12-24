@@ -143,10 +143,15 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
     if (!googleConfigured || !gisReady || !googleButtonRef.current) return;
     google.accounts.id.initialize({
       client_id: import.meta.env.VITE_GOOGLE_CLIENT_ID,
-      callback: handleGoogleCredential,
+      callback: (response) => {
+        // GIS passes a CredentialResponse object; extract the ID token JWT
+        // before calling the backend. Never POST an empty/missing credential.
+        const credential =
+          response && typeof response === 'object' ? response.credential : response;
+        handleGoogleCredential(credential);
+      },
       auto_select: false,
       cancel_on_tap_outside: true,
-      prompt_parent_id: '',
       context: 'signin',
     });
     google.accounts.id.renderButton(googleButtonRef.current, {
