@@ -139,6 +139,20 @@ class EmailVerificationTests(unittest.TestCase):
             with patch.object(backend.dns.resolver, "resolve", side_effect=RuntimeError("NXDOMAIN")):
                 self.assertIn("MX", backend.validate_email_address("x@example.invalid"))
 
+    def test_email_domain_validation(self):
+        for address in (
+            "x@example..com",
+            "x@-example.com",
+            "x@example-.com",
+            "x@.example.com",
+            "x@" + "a" * 64 + ".com",
+        ):
+            self.assertIn("Invalid", backend.validate_email_address(address))
+        with patch.object(backend.dns.resolver, "resolve", return_value=[object()]) if backend.dns is not None else patch.object(
+            backend.socket, "getaddrinfo", return_value=[object()]
+        ):
+            self.assertIsNone(backend.validate_email_address("x@sub.example.com"))
+
     def test_unverified_users_are_forbidden_from_quota_and_chat(self):
         unverified = {"_id": "test-user", "email": "user@example.com", "is_verified": False}
         fake_auth = type("FakeAuth", (), {"verify_token": lambda _self, _token: unverified})()
