@@ -154,15 +154,24 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
       cancel_on_tap_outside: true,
       context: 'signin',
     });
-    google.accounts.id.renderButton(googleButtonRef.current, {
+    const container = googleButtonRef.current;
+    // GIS renderButton ignores CSS width: '100%' and only accepts a numeric
+    // pixel width (200–400), so measure the container and clamp it before
+    // rendering. Clearing innerHTML first prevents duplicate stacked iframes
+    // when switching between Login and Register modes.
+    const btnWidth = Math.min(Math.max(container.offsetWidth || 360, 240), 400);
+    container.innerHTML = '';
+    google.accounts.id.renderButton(container, {
       theme: 'filled_black',
       size: 'large',
       shape: 'rectangular',
       text: 'continue_with',
-      width: '100%',
-      logo_alignment: 'center',
-      locale: 'en',
+      width: btnWidth,
+      logo_alignment: 'left',
     });
+    return () => {
+      container.innerHTML = '';
+    };
   }, [gisReady, googleConfigured]);
 
   const handleSubmit = async (e) => {
