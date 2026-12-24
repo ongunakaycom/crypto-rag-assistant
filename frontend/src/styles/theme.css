@@ -1433,10 +1433,15 @@ body {
 /* Continue with Google section + divider */
 .auth-google-section {
   width: 100%;
-  margin-bottom: 10px;
+  margin: 4px 0 2px;
   min-height: 40px;
   display: flex;
+  justify-content: center;
   align-items: center;
+}
+.auth-google-section div,
+.auth-google-section iframe {
+  margin: 0 auto;
 }
 .auth-divider {
   margin: 14px 0 10px;
