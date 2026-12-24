@@ -90,22 +90,25 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 18px 4px 14px;
+  padding: 14px 4px;
   border-bottom: 1px solid var(--hairline);
 }
 
 .terminal-header .brand {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
+  min-width: 0;
+  flex-shrink: 0;
   font-family: var(--font-mono);
 }
 
 .terminal-header .brand .title {
-  font-size: 0.95rem;
+  font-size: clamp(0.76rem, 1.3vw, 0.9rem);
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   color: var(--text-primary);
+  white-space: nowrap;
 }
 
 .terminal-header .brand .title .caret {
@@ -134,6 +137,7 @@ body {
   letter-spacing: 0.1em;
   background: var(--slate);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .terminal-header .status-chip.warn {
@@ -145,6 +149,7 @@ body {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .terminal-header .user-badge {
@@ -185,6 +190,32 @@ body {
   color: var(--cyan);
   border-color: var(--cyan);
   box-shadow: 0 0 14px rgba(0, 255, 102, 0.25);
+}
+
+/* Responsive terminal header — wraps cleanly on narrow screens */
+@media (max-width: 720px) {
+  .terminal-header {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 4px;
+  }
+  .terminal-header .brand {
+    flex-basis: 100%;
+    min-width: 0;
+    flex-shrink: 1;
+  }
+  .terminal-header .brand .sub {
+    font-size: clamp(0.68rem, 4vw, 0.8rem);
+    letter-spacing: 0.1em;
+  }
+  .terminal-header .auth-info,
+  .terminal-header .status-chip {
+    white-space: normal;
+    flex-shrink: 1;
+  }
+  .terminal-header .user-badge {
+    max-width: 140px;
+  }
 }
 
 /* ============================================================
