@@ -6,10 +6,13 @@
  * flicker or reset progress.
  */
 export default function BackendWakeOverlay(props) {
-  const { status, progress } = props || {};
+  const { status, progress, overlayVisible } = props || {};
   const wakeStatus = status || "checking";
   const wakeProgress = progress || 1;
 
+  // Grace delay: paint nothing during the first 250ms so a warm backend
+  // never flashes the spinner/progress bar. The page stays solid #050b14.
+  if (!overlayVisible) return null;
   if (wakeStatus === "ready") return null;
 
   // Clamp to 1–99 until /health returns 200; snap to 100% only when ready

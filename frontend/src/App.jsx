@@ -65,12 +65,6 @@ const PublicPreview = ({ onLogin, onRegister, onGuestSubmit, guestWarning, input
         />
       </section>
     </main>
-
-    <footer className="preview-footer">
-      <span>MARKET CONTEXT</span><b />
-      <span>TECHNICAL SIGNALS</span><b />
-      <span>GROUNDED ANSWERS</span>
-    </footer>
   </div>
 );
 
@@ -201,19 +195,28 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
   );
 };
 
-function AppContent() {
+function AppContent({
+  user,
+  authMode,
+  pendingEmail,
+  resendSeconds,
+  resendMessage,
+  handleAuth,
+  handleLogout,
+  startPending,
+  handleResend,
+  onLogin,
+  onRegister,
+  setPendingEmail,
+  setAuthMode,
+  setUser,
+}) {
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [quota, setQuota] = useState(null);
   const [backendOnline, setBackendOnline] = useState(null); // null = unknown
-  const [user, setUser] = useState(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [authMode, setAuthMode] = useState(null); // 'login' | 'register' | null
   const [guestWarning, setGuestWarning] = useState(false);
-  const [pendingEmail, setPendingEmail] = useState('');
-  const [resendSeconds, setResendSeconds] = useState(0);
-  const [resendMessage, setResendMessage] = useState('');
   const isVerifyRoute = window.location.pathname.endsWith('/verify-email');
   const [verifyState, setVerifyState] = useState(() => isVerifyRoute ? { status: 'loading' } : null);
   const verificationToken = useRef(new URLSearchParams(window.location.search).get('token'));
@@ -252,92 +255,7 @@ function AppContent() {
     return () => clearTimeout(timer);
   }, [resendSeconds]);
 
-  const startPending = useCallback((email) => {
-    clearAuth();
-    setUser(null);
-    setPendingEmail(email);
-    setResendSeconds(60);
-    setResendMessage('');
-  }, []);
-
-  const handleResend = useCallback(async () => {
-    if (!pendingEmail || resendSeconds > 0) return;
-    try {
-      const result = await resendVerification(pendingEmail);
-      setResendMessage(result.success ? 'Verification link sent. Check your inbox.' : (result.error || 'Could not send link.'));
-      if (result.success) setResendSeconds(60);
-    } catch { setResendMessage('Network error. Please try again.'); }
-  }, [pendingEmail, resendSeconds]);
-
   const locked = quota ? quota.remaining <= 0 && !quota.bypass : false;
-
-  // -------------------------------------------------------------------------
-  // Boot: check for existing token and verify with backend
-  // -------------------------------------------------------------------------
-  useEffect(() => {
-    let active = true;
-
-    const bootstrap = async () => {
-      const token = getToken();
-      if (!token) {
-        setAuthLoading(false);
-        return;
-      }
-
-      try {
-        const data = await getMe();
-        if (active && data.success && data.user) {
-          setUser(data.user);
-        } else {
-          if (active && data.error === 'EMAIL_NOT_VERIFIED') {
-            setPendingEmail(data.email || '');
-            setResendSeconds(0);
-          }
-          clearAuth();
-        }
-      } catch {
-        clearAuth();
-      } finally {
-        if (active) setAuthLoading(false);
-      }
-
-      // Also fetch quota to know backend is reachable
-      try {
-        const q = await fetchQuota();
-        if (active && q) {
-          setQuota(q);
-          setBackendOnline(true);
-        } else if (active) {
-          setBackendOnline(false);
-        }
-      } catch {
-        if (active) setBackendOnline(false);
-      }
-    };
-
-    bootstrap();
-    return () => { active = false; };
-  }, []);
-
-  // -------------------------------------------------------------------------
-  // Handle successful login / register
-  // -------------------------------------------------------------------------
-  const handleAuth = useCallback((userData) => {
-    if (!userData) return;
-    setUser(userData);
-    setAuthMode(null);
-    setGuestWarning(false);
-  }, []);
-
-  const handleLogout = useCallback(async () => {
-    await logout();
-    setUser(null);
-    setMessages([]);
-    setInputText('');
-    setQuota(null);
-    setGuestWarning(false);
-    setAuthMode(null); // land on the public preview, no forced login wall
-  }, []);
 
   // -------------------------------------------------------------------------
   // Initial quota handshake (also tells us the backend is reachable)
@@ -401,7 +319,7 @@ function AppContent() {
     } finally {
       setIsSending(false);
     }
-  }, [inputText, isSending, locked, user]);
+  }, [inputText, isSending, locked, user, setUser, setAuthMode]);
 
   // -------------------------------------------------------------------------
   // Render
@@ -417,7 +335,6 @@ function AppContent() {
     const isLoading = !verifyState || verifyState.status === 'loading';
     return (
       <>
-        
         <MatrixRain />
         <div className="matrix-grid" aria-hidden="true" />
         <div className="auth-overlay">
@@ -451,21 +368,39 @@ function AppContent() {
   // Not signed in — public landing with a live, explorable terminal preview.
   // The chat input is interactive but transmissions are blocked for guests;
   // the login/register modal opens on demand, never forced.
-  if (!user && authLoading === false) {
+  if (!user) {
     return (
       <>
-        
         <MatrixRain />
         <div className="matrix-grid" aria-hidden="true" />
         <PublicPreview
-          onLogin={() => setAuthMode('login')}
-          onRegister={() => setAuthMode('register')}
+          onLogin={onLogin}
+          onRegister={onRegister}
           onGuestSubmit={handleSubmit}
           guestWarning={guestWarning}
           inputText={inputText}
           setInputText={setInputText}
         />
-        {pendingEmail && <><div className="auth-overlay"><div className="auth-card"><div className="auth-header"><BrandLogo className="matrix-logo" size={30} /><h2>CHECK YOUR INBOX TO VERIFY IDENTITY</h2><p className="auth-sub">Verification link sent to {pendingEmail}</p></div>{resendMessage && <div className="auth-sub">{resendMessage}</div>}<button className="auth-btn" disabled={resendSeconds > 0} onClick={handleResend}>RESEND VERIFICATION LINK{resendSeconds > 0 ? ` (${resendSeconds}s)` : ''}</button><div className="auth-toggle"><button className="auth-link" onClick={() => { setPendingEmail(''); setAuthMode('login'); }}>BACK TO LOGIN</button></div></div></div></>}
+        {pendingEmail && (
+          <div className="auth-overlay">
+            <div className="auth-card">
+              <div className="auth-header">
+                <BrandLogo className="matrix-logo" size={30} />
+                <h2>CHECK YOUR INBOX TO VERIFY IDENTITY</h2>
+                <p className="auth-sub">Verification link sent to {pendingEmail}</p>
+              </div>
+              {resendMessage && <div className="auth-sub">{resendMessage}</div>}
+              <button className="auth-btn" disabled={resendSeconds > 0} onClick={handleResend}>
+                RESEND VERIFICATION LINK{resendSeconds > 0 ? ` (${resendSeconds}s)` : ''}
+              </button>
+              <div className="auth-toggle">
+                <button className="auth-link" onClick={() => { setPendingEmail(''); setAuthMode('login'); }}>
+                  BACK TO LOGIN
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {authMode && (
           <AuthForm
             mode={authMode}
@@ -475,28 +410,6 @@ function AppContent() {
             onClose={() => setAuthMode(null)}
           />
         )}
-        <Footer />
-      </>
-    );
-  }
-
-  // Still booting — show minimal Matrix splash
-  if (authLoading) {
-    return (
-      <>
-        
-        <MatrixRain />
-        <div className="matrix-grid" aria-hidden="true" />
-        <div className="auth-overlay">
-          <div className="auth-card">
-            <div className="auth-header">
-              <BrandLogo className="matrix-logo" size={30} />
-              <h2>BOOTING NODE…</h2>
-              <p className="auth-sub">Verifying credentials, establishing Matrix link.</p>
-            </div>
-            <div className="auth-field"><label>STATUS</label><div className="auth-spinner">/// INIT ///</div></div>
-          </div>
-        </div>
       </>
     );
   }
@@ -504,7 +417,6 @@ function AppContent() {
   // Authenticated — main terminal
   return (
     <>
-      
       <MatrixRain />
       <div className="matrix-grid" aria-hidden="true" />
 
@@ -546,12 +458,110 @@ function AppContent() {
 }
 
 export default function App() {
-  const { status: wakeStatus, progress: wakeProgress } = useBackendWake();
+  const { status: wakeStatus, progress: wakeProgress, overlayVisible } = useBackendWake();
   const wakeReady = wakeStatus === 'ready';
+
+  // Auth session + user, resolved once at boot.
+  const [user, setUser] = useState(null);
+  const [authResolved, setAuthResolved] = useState(false);
+  const [authMode, setAuthMode] = useState(null); // 'login' | 'register' | null
+  const [pendingEmail, setPendingEmail] = useState('');
+  const [resendSeconds, setResendSeconds] = useState(0);
+  const [resendMessage, setResendMessage] = useState('');
+
+  // -------------------------------------------------------------------------
+  // Boot: check for existing token and verify with backend.
+  // Runs IN PARALLEL with the backend wake check — not after it — so there is
+  // only a single visual transition from blank/boot to the final screen.
+  // -------------------------------------------------------------------------
+  useEffect(() => {
+    let active = true;
+
+    const bootstrap = async () => {
+      const token = getToken();
+      if (!token) {
+        // No token — no boot splash, resolve immediately so PublicPreview
+        // paints on the very first mount frame after wake is ready.
+        if (active) setAuthResolved(true);
+        return;
+      }
+
+      try {
+        const data = await getMe();
+        if (active && data.success && data.user) {
+          setUser(data.user);
+        } else {
+          if (active && data.error === 'EMAIL_NOT_VERIFIED') {
+            setPendingEmail(data.email || '');
+            setResendSeconds(0);
+          }
+          clearAuth();
+        }
+      } catch {
+        clearAuth();
+      } finally {
+        if (active) setAuthResolved(true);
+      }
+    };
+
+    bootstrap();
+    return () => { active = false; };
+  }, []);
+
+  const handleAuth = useCallback((userData) => {
+    if (!userData) return;
+    setUser(userData);
+    setAuthMode(null);
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    await logout();
+    setUser(null);
+    setAuthMode(null);
+  }, [logout]);
+
+  const startPending = useCallback((email) => {
+    clearAuth();
+    setUser(null);
+    setPendingEmail(email);
+    setResendSeconds(60);
+    setResendMessage('');
+  }, [clearAuth]);
+
+  const handleResend = useCallback(async () => {
+    if (!pendingEmail || resendSeconds > 0) return;
+    try {
+      const result = await resendVerification(pendingEmail);
+      setResendMessage(result.success ? 'Verification link sent. Check your inbox.' : (result.error || 'Could not send link.'));
+      if (result.success) setResendSeconds(60);
+    } catch { setResendMessage('Network error. Please try again.'); }
+  }, [pendingEmail, resendSeconds, resendVerification]);
+
+  // Single gate: backend wake AND auth session must both be ready before any
+  // route content mounts. No display: none, no mounted-but-hidden subtree.
+  const appReady = wakeReady && authResolved;
+
   return (
     <>
-      <BackendWakeOverlay status={wakeStatus} progress={wakeProgress} />
-      {wakeReady ? <AppContent /> : null}
+      <BackendWakeOverlay status={wakeStatus} progress={wakeProgress} overlayVisible={overlayVisible} />
+      {appReady ? (
+        <AppContent
+          user={user}
+          authMode={authMode}
+          pendingEmail={pendingEmail}
+          resendSeconds={resendSeconds}
+          resendMessage={resendMessage}
+          handleAuth={handleAuth}
+          handleLogout={handleLogout}
+          startPending={startPending}
+          handleResend={handleResend}
+          onLogin={() => setAuthMode('login')}
+          onRegister={() => setAuthMode('register')}
+          setPendingEmail={setPendingEmail}
+          setAuthMode={setAuthMode}
+          setUser={setUser}
+        />
+      ) : null}
     </>
   );
 }

@@ -26,7 +26,8 @@ export default function MatrixRain() {
 
     const draw = () => {
       // fade the previous frame instead of clearing — creates the trail
-      ctx.fillStyle = 'rgba(5, 8, 7, 0.09)';
+      // Match --void (#050b14) so the canvas hue never snaps when content mounts.
+      ctx.fillStyle = 'rgba(5, 11, 20, 0.09)';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.font = `${fontSize}px 'JetBrains Mono', monospace`;
       ctx.fillStyle = 'rgba(0, 255, 102, 0.045)'; // 0.03–0.04 band

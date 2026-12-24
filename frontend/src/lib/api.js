@@ -1,8 +1,9 @@
 // ==========================================================
 // API client — Crypto RAG Assistant backend
-// Base URL comes from the environment (VITE_API_URL), never hardcoded.
+// Base URL comes from the unified API_BASE_URL module
+// (VITE_API_BASE_URL || VITE_API_URL), never hardcoded.
 // ==========================================================
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
+import { API_URL } from './apiBaseUrl.js';
 
 export const getApiUrl = () => API_URL;
 
