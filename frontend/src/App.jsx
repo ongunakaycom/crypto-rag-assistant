@@ -99,8 +99,13 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
     setError(null);
     setLoading(true);
     try {
+      // Guard: never POST an empty/missing credential to the backend.
+      if (!credential || typeof credential !== 'string' || !credential.trim()) {
+        setError('Google kimlik jetarı alınamadı. Lütfen tekrar deneyin.');
+        return;
+      }
       wakeNow();
-      const data = await googleLogin(credential);
+      const data = await googleLogin(credential.trim());
       if (data.success && data.token) {
         setToken(data.token);
         onAuth(data.user);
