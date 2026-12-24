@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import MatrixRain from './components/MatrixRain.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
 import ChatInput from './components/ChatInput.jsx';
-import BackendWakeBanner from './components/BackendWakeBanner.jsx';
+import BackendWakeOverlay from './components/BackendWakeOverlay.jsx';
 import Footer from './components/Footer.jsx';
 import BrandLogo from './components/BrandLogo.jsx';
 import { useBackendWake } from './hooks/useBackendWake.ts';
@@ -201,7 +201,7 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
   );
 };
 
-export default function App() {
+function AppContent() {
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -218,9 +218,6 @@ export default function App() {
   const [verifyState, setVerifyState] = useState(() => isVerifyRoute ? { status: 'loading' } : null);
   const verificationToken = useRef(new URLSearchParams(window.location.search).get('token'));
   const verificationRequest = useRef(null);
-
-  // Render backend cold-start UX: poll /health until the Render service is ready.
-  const { status: wakeStatus, progress: wakeProgress } = useBackendWake();
 
   const runVerification = useCallback((token) => {
     if (!token) {
@@ -420,7 +417,7 @@ export default function App() {
     const isLoading = !verifyState || verifyState.status === 'loading';
     return (
       <>
-        <BackendWakeBanner status={wakeStatus} progress={wakeProgress} />
+        
         <MatrixRain />
         <div className="matrix-grid" aria-hidden="true" />
         <div className="auth-overlay">
@@ -457,7 +454,7 @@ export default function App() {
   if (!user && authLoading === false) {
     return (
       <>
-        <BackendWakeBanner status={wakeStatus} progress={wakeProgress} />
+        
         <MatrixRain />
         <div className="matrix-grid" aria-hidden="true" />
         <PublicPreview
@@ -487,7 +484,7 @@ export default function App() {
   if (authLoading) {
     return (
       <>
-        <BackendWakeBanner status={wakeStatus} progress={wakeProgress} />
+        
         <MatrixRain />
         <div className="matrix-grid" aria-hidden="true" />
         <div className="auth-overlay">
@@ -507,7 +504,7 @@ export default function App() {
   // Authenticated — main terminal
   return (
     <>
-      <BackendWakeBanner status={wakeStatus} progress={wakeProgress} />
+      
       <MatrixRain />
       <div className="matrix-grid" aria-hidden="true" />
 
@@ -544,6 +541,16 @@ export default function App() {
         />
       </div>
       <Footer />
+    </>
+  );
+}
+
+export default function App() {
+  const { status: wakeStatus, progress: wakeProgress } = useBackendWake();
+  return (
+    <>
+      <BackendWakeOverlay status={wakeStatus} progress={wakeProgress} />
+      <AppContent />
     </>
   );
 }
