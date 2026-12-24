@@ -84,19 +84,28 @@ DISPOSABLE_EMAIL_DOMAINS = {
 def validate_email_address(email):
     if not isinstance(email, str) or len(email) > 254:
         return "Invalid email address."
-    match = re.fullmatch(
-        r"[^\s@<>]+@((?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,})",
-        email,
-    )
-    if not match:
+
+    if email.count("@") != 1:
         return "Invalid email address."
-    domain = match.group(1).lower().rstrip(".")
-    local = email.rsplit("@", 1)[0]
+
+    local, domain = email.split("@", 1)
+    if not local or any(ch.isspace() or ch in "<>" for ch in local):
+        return "Invalid email address."
+
+    domain = domain.rstrip(".").lower()
     labels = domain.split(".")
-    if local.startswith(".") or local.endswith(".") or ".." in local or any(
-        not label or len(label) > 63 or label.startswith("-") or label.endswith("-")
-        for label in labels
-    ):
+    if len(labels) < 2:
+        return "Invalid email address."
+
+    for label in labels:
+        if not (1 <= len(label) <= 63):
+            return "Invalid email address."
+        if label.startswith("-") or label.endswith("-"):
+            return "Invalid email address."
+        if not all(ch.isalnum() or ch == "-" for ch in label):
+            return "Invalid email address."
+
+    if not labels[-1].isalpha() or len(labels[-1]) < 2:
         return "Invalid email address."
     if any(domain == blocked or domain.endswith("." + blocked) for blocked in DISPOSABLE_EMAIL_DOMAINS):
         return "Disposable or temporary email addresses are not allowed."
