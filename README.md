@@ -8,6 +8,7 @@
 [![CI](https://img.shields.io/badge/CI-Build%20%2B%20Syntax-00A4E4?logo=githubactions)](.github/workflows/ci.yml)
 [![Security](https://img.shields.io/badge/Security-CodeQL%20%2B%20Audits-2EA44F?logo=githubactions)](.github/workflows/security.yml)
 [![CoinGecko](https://img.shields.io/badge/CoinGecko%20%2F%20Kraken-Live%20Data-34495E?logo=coingecko)](https://www.coingecko.com/)
+[![Contributing: PR-only](https://img.shields.io/badge/Contributing-PR--only%20%C2%B7%20main%20protected-00E5FF)](.github/CONTRIBUTING.md)
 
 🔗 **Live Demo:** [frontend-5vw5.vercel.app](https://frontend-5vw5.vercel.app) · **API:** [crypto-rag-assistant-backend.onrender.com](https://crypto-rag-assistant-backend.onrender.com)
 
@@ -16,6 +17,19 @@ An AI-powered **crypto research terminal**. Visitors land on a public, explorabl
 Signed-in users get answers grounded in live **multi-cryptocurrency** market data (BTC, ETH, SOL, AVAX, XRP…) with retrievable RAG source nodes and a **Crypto Matrix** terminal UI — up to **3 questions per day** on the free tier, with accounts **verified by email** through the Gmail API.
 
 > ⚠ Not financial advice. Answers are AI-generated from live market indicators.
+
+## Contributing
+
+`main` is protected by the `protect-main-integrity` ruleset — **direct pushes to `main` are blocked**. Every change must go through a Pull Request. Full rule: [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md).
+
+1. **Create a feature branch** from up-to-date `main` (e.g. `feat/...`, `fix/...`, `docs/...`, `chore/...`).
+2. **Commit clearly** — small, focused commits with imperative messages.
+3. **Open a Pull Request** against `main`.
+4. **Pass CI and CodeQL checks** — `backend-check`, `frontend-build`, dependency audits, and the security scan must all be green.
+5. **Squash-merge** the PR, then **delete the branch**.
+
+- **Do not loosen exact dependency pins** (e.g. `Flask==3.1.3`, `Werkzeug==3.1.9`) without a documented justification.
+- **Never commit secrets, API keys, or `.env` files** — only `.env.example` belongs in the repo.
 
 ---
 
