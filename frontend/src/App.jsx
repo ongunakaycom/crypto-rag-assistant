@@ -160,7 +160,7 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
     // rendering. Clearing innerHTML first prevents duplicate stacked iframes
     // when switching between Login and Register modes.
     const btnWidth = Math.min(Math.max(container.offsetWidth || 360, 240), 400);
-    container.innerHTML = '';
+    container.replaceChildren();
     google.accounts.id.renderButton(container, {
       theme: 'filled_black',
       size: 'large',
@@ -170,7 +170,7 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
       logo_alignment: 'left',
     });
     return () => {
-      container.innerHTML = '';
+      container.replaceChildren();
     };
   }, [gisReady, googleConfigured]);
 
