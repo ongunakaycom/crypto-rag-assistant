@@ -4,7 +4,7 @@ export default function BrandLogo({ className = "", size = 32 }) {
   return (
     <img
       src={logoSrc}
-      alt="Crypto Signals — ML Signal Validator"
+      alt="Crypto Signals Channel"
       className={`brand-logo ${className}`}
       width={size}
       height={size}

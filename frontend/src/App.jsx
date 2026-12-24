@@ -512,7 +512,7 @@ function AppContent({
         <header className="terminal-header">
           <div className="brand">
             <BrandLogo className="title" size={28} />
-            <span className="sub">ML SIGNAL VALIDATOR — ORDER FLOW TELEMETRY</span>
+            <span className="sub">CRYPTO SIGNALS CHANNEL</span>
           </div>
           <div className="auth-info">
             <span className="user-badge" title={user?.email}>

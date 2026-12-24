@@ -30,12 +30,10 @@ const ChatWindow = ({ messages, isSending, onExamplePrompt }) => {
           <div className="boot-line">
             <span className="ok">[OK]</span> NODE LINKED // MARKET DATA: COINGECKO / KRAKEN / COINBASE // MODEL: GEMINI
           </div>
-          <h1>
-            Crypto <span className="glow">RAG</span> Assistant
-          </h1>
+          <h1>Crypto Signals Channel</h1>
           <p className="tagline">
-            An AI research terminal for crypto markets. Ask up to 3 questions per day —
-            every answer is grounded in live market data (BTC, ETH, SOL, AVAX, XRP…) with retrievable sources.
+            Real-time market telemetry, 5-gate order-flow filtering, and ML-validated
+            trade setups for BTC, ETH, SOL and more. Cut out the noise with institutional sweep detection.
           </p>
           <div className="prompt-grid">
             {EXAMPLE_PROMPTS.map((p) => (

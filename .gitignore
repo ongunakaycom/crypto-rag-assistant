@@ -50,3 +50,4 @@ backend/deep-seek-chat-bot-python/
 # Google OAuth client secret (never commit)
 client_secret_*.json
 backend/client_secret_*.json
+.vercel

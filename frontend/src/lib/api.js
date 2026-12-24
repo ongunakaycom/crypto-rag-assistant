@@ -1,5 +1,5 @@
 // ==========================================================
-// API client — Crypto RAG Assistant backend
+// API client — Crypto Signals Channel backend
 // Base URL comes from the unified API_BASE_URL module
 // (VITE_API_BASE_URL || VITE_API_URL), never hardcoded.
 // ==========================================================
