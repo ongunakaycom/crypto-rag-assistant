@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import MatrixRain from './components/MatrixRain.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
 import ChatInput from './components/ChatInput.jsx';
+import BackendWakeBanner from './components/BackendWakeBanner.jsx';
+import Footer from './components/Footer.jsx';
+import BrandLogo from './components/BrandLogo.jsx';
+import { useBackendWake } from './hooks/useBackendWake.ts';
 import { fetchQuota, sendChatMessage, getToken, setToken, clearAuth, getMe, signup, login, logout, resendVerification, verifyEmail } from './lib/api.js';
 
 let msgCounter = 0;
@@ -10,8 +14,8 @@ const nextId = () => `m-${Date.now()}-${msgCounter++}`;
 const PublicPreview = ({ onLogin, onRegister, onGuestSubmit, guestWarning, inputText, setInputText }) => (
   <div className="public-preview">
     <header className="preview-topbar">
-      <div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div>
-      <span className="preview-topbar-label">AI CRYPTO RESEARCH TERMINAL</span>
+      <BrandLogo className="matrix-logo" size={30} />
+      <span className="preview-topbar-label">CRYPTO SIGNALS — ML SIGNAL VALIDATOR</span>
       <div className="preview-topbar-actions">
         <span className="preview-live"><i /> LIVE MARKET CONTEXT</span>
         <button type="button" className="preview-cta ghost" onClick={onLogin}>LOGIN</button>
@@ -35,7 +39,7 @@ const PublicPreview = ({ onLogin, onRegister, onGuestSubmit, guestWarning, input
         <div className="preview-terminal-head"><span>RESEARCH SESSION</span><span>EXAMPLE</span></div>
         <div className="preview-question">What should I watch when researching Bitcoin?</div>
         <div className="preview-answer">
-          <span className="preview-answer-label">CRYPTO_RAG // MARKET BRIEF</span>
+          <span className="preview-answer-label">CRYPTO SIGNALS // MARKET BRIEF</span>
           <p>Start with the recent trend, then compare momentum, volatility, and nearby support or resistance. The assistant brings those signals together with current market context.</p>
           <div className="preview-answer-tags"><span>BTC</span><span>RSI</span><span>VOLATILITY</span><span>SOURCES</span></div>
         </div>
@@ -124,7 +128,7 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
       <div className="auth-card">
         {onClose && <button type="button" className="auth-close" aria-label="Close" onClick={onClose}>✕</button>}
         <div className="auth-header">
-          <div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div>
+          <BrandLogo className="matrix-logo" size={30} />
           <h2 id="auth-title">{isRegister ? 'TERMINAL REGISTER' : 'TERMINAL LOGIN'}</h2>
           <p className="auth-sub">{isRegister ? 'Create your verified account to access the research terminal.' : 'Sign in to continue to the crypto research terminal.'}</p>
         </div>
@@ -214,6 +218,9 @@ export default function App() {
   const [verifyState, setVerifyState] = useState(() => isVerifyRoute ? { status: 'loading' } : null);
   const verificationToken = useRef(new URLSearchParams(window.location.search).get('token'));
   const verificationRequest = useRef(null);
+
+  // Render backend cold-start UX: poll /health until the Render service is ready.
+  const { status: wakeStatus, progress: wakeProgress } = useBackendWake();
 
   const runVerification = useCallback((token) => {
     if (!token) {
@@ -413,13 +420,14 @@ export default function App() {
     const isLoading = !verifyState || verifyState.status === 'loading';
     return (
       <>
+        <BackendWakeBanner status={wakeStatus} progress={wakeProgress} />
         <MatrixRain />
         <div className="matrix-grid" aria-hidden="true" />
         <div className="auth-overlay">
           <section className="auth-card verification-card" role="status" aria-live="polite">
             <div className={`verification-icon${isLoading ? ' is-loading' : isSuccess ? ' is-success' : ' is-error'}`} aria-hidden="true">{isLoading ? '…' : isSuccess ? '✓' : '!'}</div>
             <div className="auth-header">
-              <div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div>
+              <BrandLogo className="matrix-logo" size={30} />
               <h1>{isLoading ? 'Verifying your email' : isSuccess ? 'Email verified' : 'We could not verify your email'}</h1>
               <p className="auth-sub">
                 {isLoading
@@ -449,6 +457,7 @@ export default function App() {
   if (!user && authLoading === false) {
     return (
       <>
+        <BackendWakeBanner status={wakeStatus} progress={wakeProgress} />
         <MatrixRain />
         <div className="matrix-grid" aria-hidden="true" />
         <PublicPreview
@@ -459,7 +468,7 @@ export default function App() {
           inputText={inputText}
           setInputText={setInputText}
         />
-        {pendingEmail && <><div className="auth-overlay"><div className="auth-card"><div className="auth-header"><div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div><h2>CHECK YOUR INBOX TO VERIFY IDENTITY</h2><p className="auth-sub">Verification link sent to {pendingEmail}</p></div>{resendMessage && <div className="auth-sub">{resendMessage}</div>}<button className="auth-btn" disabled={resendSeconds > 0} onClick={handleResend}>RESEND VERIFICATION LINK{resendSeconds > 0 ? ` (${resendSeconds}s)` : ''}</button><div className="auth-toggle"><button className="auth-link" onClick={() => { setPendingEmail(''); setAuthMode('login'); }}>BACK TO LOGIN</button></div></div></div></>}
+        {pendingEmail && <><div className="auth-overlay"><div className="auth-card"><div className="auth-header"><BrandLogo className="matrix-logo" size={30} /><h2>CHECK YOUR INBOX TO VERIFY IDENTITY</h2><p className="auth-sub">Verification link sent to {pendingEmail}</p></div>{resendMessage && <div className="auth-sub">{resendMessage}</div>}<button className="auth-btn" disabled={resendSeconds > 0} onClick={handleResend}>RESEND VERIFICATION LINK{resendSeconds > 0 ? ` (${resendSeconds}s)` : ''}</button><div className="auth-toggle"><button className="auth-link" onClick={() => { setPendingEmail(''); setAuthMode('login'); }}>BACK TO LOGIN</button></div></div></div></>}
         {authMode && (
           <AuthForm
             mode={authMode}
@@ -469,6 +478,7 @@ export default function App() {
             onClose={() => setAuthMode(null)}
           />
         )}
+        <Footer />
       </>
     );
   }
@@ -477,12 +487,13 @@ export default function App() {
   if (authLoading) {
     return (
       <>
+        <BackendWakeBanner status={wakeStatus} progress={wakeProgress} />
         <MatrixRain />
         <div className="matrix-grid" aria-hidden="true" />
         <div className="auth-overlay">
           <div className="auth-card">
             <div className="auth-header">
-              <div className="matrix-logo">CRYPTO_RAG<span className="caret">_</span></div>
+              <BrandLogo className="matrix-logo" size={30} />
               <h2>BOOTING NODE…</h2>
               <p className="auth-sub">Verifying credentials, establishing Matrix link.</p>
             </div>
@@ -496,16 +507,15 @@ export default function App() {
   // Authenticated — main terminal
   return (
     <>
+      <BackendWakeBanner status={wakeStatus} progress={wakeProgress} />
       <MatrixRain />
       <div className="matrix-grid" aria-hidden="true" />
 
       <div className="terminal" style={{ position: 'relative', zIndex: 1 }}>
         <header className="terminal-header">
           <div className="brand">
-            <span className="title">
-              CRYPTO_RAG<span className="caret">_</span>
-            </span>
-            <span className="sub">MATRIX TERMINAL v2.0 — AUTH GATED</span>
+            <BrandLogo className="title" size={28} />
+            <span className="sub">ML SIGNAL VALIDATOR — ORDER FLOW TELEMETRY</span>
           </div>
           <div className="auth-info">
             <span className="user-badge" title={user?.email}>
@@ -533,6 +543,7 @@ export default function App() {
           onSubmit={handleSubmit}
         />
       </div>
+      <Footer />
     </>
   );
 }
