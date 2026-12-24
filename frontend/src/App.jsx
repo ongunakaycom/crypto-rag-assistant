@@ -11,11 +11,11 @@ import { fetchQuota, sendChatMessage, getToken, setToken, clearAuth, getMe, sign
 let msgCounter = 0;
 const nextId = () => `m-${Date.now()}-${msgCounter++}`;
 
-const PublicPreview = ({ onLogin, onRegister, onGuestSubmit, guestWarning, inputText, setInputText }) => (
+const PublicPreview = ({ onLogin, onRegister }) => (
   <div className="public-preview">
     <header className="preview-topbar">
       <BrandLogo className="matrix-logo" size={30} />
-      <span className="preview-topbar-label">CRYPTO SIGNALS — ML SIGNAL VALIDATOR</span>
+      <span className="preview-topbar-label">CRYPTO SIGNALS CHANNEL</span>
       <div className="preview-topbar-actions">
         <span className="preview-live"><i /> LIVE MARKET CONTEXT</span>
         <button type="button" className="preview-cta ghost" onClick={onLogin}>LOGIN</button>
@@ -27,11 +27,31 @@ const PublicPreview = ({ onLogin, onRegister, onGuestSubmit, guestWarning, input
       <section className="preview-copy">
         <div className="preview-kicker"><i /> MARKET INTELLIGENCE, MADE CLEAR</div>
         <h1>Understand the market.<br /><span>See the context.</span></h1>
-        <p>Ask about Bitcoin and other crypto markets. Get AI research informed by live market data, technical indicators, and linked sources.</p>
+        <p>Real-time market telemetry, 5-gate order-flow filtering, and ML-validated trade setups — built to cut out the noise. Ask about BTC, ETH, SOL, and other crypto markets with live indicators and source-linked AI breakdowns.</p>
         <div className="preview-highlights">
-          <span>Live market data</span>
-          <span>RSI &amp; volatility</span>
-          <span>Source-linked research</span>
+          <span>5-Gate Order-Flow Filtering</span>
+          <span>Whale &amp; Sweep Detection</span>
+          <span>Real-Time Entry / TP / SL</span>
+          <span>ML-Validated Setups</span>
+        </div>
+
+        {/* PRO / VIP access brief card */}
+        <div className="preview-vip-card">
+          <div className="preview-vip-row">
+            <div className="preview-vip-badge">PRO / VIP ACCESS</div>
+            <span className="preview-vip-price">$50 / mo</span>
+          </div>
+          <h3 className="preview-vip-title">Instant Ticker &amp; Setup Breakdown</h3>
+          <p className="preview-vip-desc">Historical setups, RSI/volatility regimes, support/resistance, and full technical context for BTC · SOL · ETH.</p>
+          <ul className="preview-vip-list">
+            <li><span className="preview-vip-tick">▸</span> Live Whale &amp; Institutional Sweep Detection</li>
+            <li><span className="preview-vip-tick">▸</span> Real-Time Entry, TP &amp; SL Pings</li>
+            <li><span className="preview-vip-tick">▸</span> Full Web Terminal Access — Open Positions, ML Analysis &amp; Funnel Metrics</li>
+          </ul>
+          <div className="preview-vip-sub">
+            <span className="preview-vip-label">Instant Automated Setup (USDT / USDC)</span>
+            <a href="https://t.me/cryptosignaladminbot" target="_blank" rel="noopener noreferrer" className="preview-vip-link">Subscribe &amp; get your web login code via @cryptosignaladminbot</a>
+          </div>
         </div>
       </section>
 
@@ -40,29 +60,18 @@ const PublicPreview = ({ onLogin, onRegister, onGuestSubmit, guestWarning, input
         <div className="preview-question">What should I watch when researching Bitcoin?</div>
         <div className="preview-answer">
           <span className="preview-answer-label">CRYPTO SIGNALS // MARKET BRIEF</span>
-          <p>Start with the recent trend, then compare momentum, volatility, and nearby support or resistance. The assistant brings those signals together with current market context.</p>
-          <div className="preview-answer-tags"><span>BTC</span><span>RSI</span><span>VOLATILITY</span><span>SOURCES</span></div>
+          <p>BTC structure holds above key intraday support while 5-gate order-flow telemetry tracks institutional liquidity sweeps and momentum divergence. Combine RSI regime, realized volatility, and nearby invalidation levels (Entry / TP / SL) before executing any setup.</p>
+          <div className="preview-answer-tags"><span>BTC · ETH · SOL</span><span>5-GATE ORDER FLOW</span><span>WHALE SWEEPS</span><span>ML VALIDATOR</span><span>SOURCES</span></div>
         </div>
-        {guestWarning && (
-          <div className="guest-warning" role="alert">
-            <span className="guest-warning-icon">⚠</span>
-            <p className="guest-warning-text">
-              <b>ACCESS RESTRICTED</b> — Chat is available to authenticated users only.
-              Create a free verified account or log in to ask questions.
-            </p>
-            <div className="guest-warning-actions">
-              <button type="button" onClick={onLogin}>LOGIN</button>
-              <button type="button" onClick={onRegister}>REGISTER</button>
-            </div>
+        {/* Locked-access CTA bar — replaces the removed guest composer */}
+        <div className="preview-cta-bar">
+          <div className="preview-cta-kicker">AUTHENTICATED TERMINAL ACCESS</div>
+          <div className="preview-cta-actions">
+            <button type="button" className="preview-cta ghost" onClick={onLogin}>LOGIN</button>
+            <button type="button" className="preview-cta" onClick={onRegister}>REGISTER</button>
+            <a href="https://t.me/cryptosignaladminbot" target="_blank" rel="noopener noreferrer" className="preview-cta-link">GET VIP CODE (@cryptosignaladminbot)</a>
           </div>
-        )}
-        <ChatInput
-          guest
-          isSending={false}
-          inputText={inputText}
-          setInputText={setInputText}
-          onSubmit={onGuestSubmit}
-        />
+        </div>
       </section>
     </main>
   </div>
@@ -216,7 +225,6 @@ function AppContent({
   const [isSending, setIsSending] = useState(false);
   const [quota, setQuota] = useState(null);
   const [backendOnline, setBackendOnline] = useState(null); // null = unknown
-  const [guestWarning, setGuestWarning] = useState(false);
   const isVerifyRoute = window.location.pathname.endsWith('/verify-email');
   const [verifyState, setVerifyState] = useState(() => isVerifyRoute ? { status: 'loading' } : null);
   const verificationToken = useRef(new URLSearchParams(window.location.search).get('token'));
@@ -279,13 +287,6 @@ function AppContent({
   const handleSubmit = useCallback(async () => {
     const text = inputText.trim();
     if (!text || isSending || locked) return;
-
-    // Guest (not signed in): block the transmission and explain why.
-    if (!user) {
-      setInputText('');
-      setGuestWarning(true);
-      return;
-    }
 
     setInputText('');
     setMessages((prev) => [...prev, { id: nextId(), sender: 'user', text, timestamp: Date.now() }]);
@@ -365,9 +366,7 @@ function AppContent({
     );
   }
 
-  // Not signed in — public landing with a live, explorable terminal preview.
-  // The chat input is interactive but transmissions are blocked for guests;
-  // the login/register modal opens on demand, never forced.
+  // Not signed in — public landing with expanded marketing copy and locked-access CTA.
   if (!user) {
     return (
       <>
@@ -376,10 +375,6 @@ function AppContent({
         <PublicPreview
           onLogin={onLogin}
           onRegister={onRegister}
-          onGuestSubmit={handleSubmit}
-          guestWarning={guestWarning}
-          inputText={inputText}
-          setInputText={setInputText}
         />
         {pendingEmail && (
           <div className="auth-overlay">
@@ -410,6 +405,7 @@ function AppContent({
             onClose={() => setAuthMode(null)}
           />
         )}
+        <Footer />
       </>
     );
   }

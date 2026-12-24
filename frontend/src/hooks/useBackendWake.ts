@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { API_BASE_URL, isConfigured } from "../lib/apiBaseUrl.js";
+import { getToken } from "../lib/api.js";
 
 // Backend URL used to poll /health during Render cold starts.
 // Single source of truth: VITE_API_BASE_URL || VITE_API_URL.
@@ -15,8 +16,16 @@ export type WakeStatus = "checking" | "waking" | "ready" | "error";
 let backendReadyCache = false;
 
 export function useBackendWake() {
-  const [status, setStatus] = useState<WakeStatus>(() => (backendReadyCache ? "ready" : "checking"));
-  const [progress, setProgress] = useState(() => (backendReadyCache ? 100 : 1));
+  const token = getToken();
+  const isVerifyRoute = window.location.pathname.endsWith("/verify-email");
+  // Only wake/poll the backend when there is an auth token (authenticated user)
+  // or we are on the email-verify route (token may not exist yet). Logged-out
+  // visitors must render PublicPreview immediately with ZERO backend requests
+  // (/health, /auth/me, /api/quota).
+  const shouldWake = Boolean(token) || isVerifyRoute;
+
+  const [status, setStatus] = useState<WakeStatus>(() => (backendReadyCache ? "ready" : shouldWake ? "checking" : "ready"));
+  const [progress, setProgress] = useState(() => (backendReadyCache ? 100 : shouldWake ? 1 : 100));
   // Grace delay: do not paint the overlay UI for the first 250ms so a warm
   // backend never flashes the spinner/progress bar on frame 1. The page
   // background stays solid #050b14 during this window.
@@ -25,6 +34,16 @@ export function useBackendWake() {
   useEffect(() => {
     // Never re-poll once /health succeeded in this session.
     if (backendReadyCache) {
+      setStatus("ready");
+      setProgress(100);
+      setOverlayVisible(true);
+      return undefined;
+    }
+
+    // No token and not on verify route: skip polling entirely. Mark ready
+    // immediately so the app mounts without any backend request. Do NOT cache
+    // as ready — if a token appears later (login), we must actually poll.
+    if (!shouldWake) {
       setStatus("ready");
       setProgress(100);
       setOverlayVisible(true);
@@ -96,7 +115,7 @@ export function useBackendWake() {
       if (tickTimer) clearInterval(tickTimer);
       if (checkTimer) clearInterval(checkTimer);
     };
-  }, []);
+  }, [shouldWake]);
 
   return { status, progress, overlayVisible };
 }

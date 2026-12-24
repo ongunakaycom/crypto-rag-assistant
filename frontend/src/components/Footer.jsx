@@ -4,45 +4,99 @@ export default function Footer() {
   return (
     <footer className="footer">
       <div className="footer-inner">
+        {/* Brand column — size={36} with cyan border glow, ML Signal Validator badge */}
         <div className="footer-col footer-brand">
           <div className="brand-row">
-            <BrandLogo size={26} className="brand-logo" />
-            <span className="footer-site-name">Crypto Signals</span>
+            <BrandLogo size={36} className="brand-logo" />
+            <span className="footer-site-name">CRYPTO SIGNALS CHANNEL</span>
+          </div>
+          <div className="brand-badge">
+            <span className="footer-badge">ML SIGNAL VALIDATOR</span>
           </div>
           <p className="footer-tagline">
             Real-time market telemetry, 5-gate order-flow filtering, and ML-validated trade setups.
           </p>
         </div>
+
+        {/* Official Links column — inline 16x16 SVG icons */}
         <div className="footer-col">
           <h4 className="footer-heading">Official Links</h4>
           <ul className="footer-links">
             <li>
-              <a className="footer-link" href="https://msv-signal-validator.pages.dev" target="_blank" rel="noopener noreferrer">Web Terminal</a>
+              <a href="https://msv-signal-validator.pages.dev" target="_blank" rel="noopener noreferrer">
+                <svg className="footer-svg-icon" viewBox="0 0 24 24">
+                  <path d="M12 2c-3.87 0-7 3.13-7 7c0 2.06 1.11 4.06 2.92 5.38l1.17-1.17c-0.14-0.37-0.14-0.8 0-1.17c0.38 0.14 0.82 0.14 1.2 0l1.17 1.17 c1.81 1.81 1.81 4.75 0 6.56c-0.66-0.66-1.73-1.07-2.83-0.73l4.59 4.59c0.45 0.45 1.06 0.73 1.82 0.73s1.37-0.28 1.82-0.73l4.59-4.59 c1.1-1.1 1.1-2.83 0-3.93c-0.66-0.66-1.73-1.07-2.83-0.73l-4.59-4.59 c-0.45-0.45-0.73-1.06-0.73-1.82c0-1.95-1.59-3.54-3.54-3.54s-3.54 1.59-3.54 3.54c0 0.77 0.25 1.5 0.73 2.12l4.59 4.59 c0.45 0.45 0.73 1.06 0.73 1.82s-0.28 1.37-0.73 1.82l-4.59 4.59 c-0.66 0.66-1.07 1.73-0.73 2.83c0.14 0.66 0.14 1.41 0 2.07c0 0.37 0 0.8 0 1.17l-1.17 1.17 c-1.81 1.81-4.75 1.81-6.56 0c-0.38-0.14-0.82-0.14-1.2 0l-1.17-1.17 c-1.81-1.81-1.81-4.75 0-6.56l4.59-4.59 c-0.14-0.37-0.14-0.8 0-1.17c0.38-0.14 0.82-0.14 1.2 0l-4.59 4.59 c-1.81 1.81-4.75 1.81-6.56 0c-0.38-0.14-0.82-0.14-1.2 0l-4.59-4.59 c-0.45-0.45-0.73-1.06-0.73-1.82c0-1.95 1.59-3.54 3.54-3.54s3.54-1.59 3.54-3.54zM12 20c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/>
+                </svg>
+                Web Terminal
+              </a>
             </li>
             <li>
-              <a className="footer-link" href="https://tradingview.com/u/CryptoSignalsChannel/" target="_blank" rel="noopener noreferrer">TradingView</a>
+              <a href="https://tradingview.com/u/CryptoSignalsChannel/" target="_blank" rel="noopener noreferrer">
+                <svg className="footer-svg-icon" viewBox="0 0 24 24">
+                  <path d="M21.5 13.5h-9v-11h9v11zm-13 1.5h2v6h3v-6h2c1.4 0 2.5-1.1 2.5-2.5s-1.1-2.5-2.5-2.5h-2V9h-5v6H8.5V5c0-1.4 1.1-2.5 2.5-2.5h3v2.5H8.5c-0.8 0-1.5 0.7-1.5 1.5v5zM5 7h14v2H5V7zm0 4h14v2H5v-2zm0 4h15v2H5c-0.55 0-1-0.45-1-1v-2zm-2.5 6.5c-0.83 0-1.5-0.67-1.5-1.5s0.67-1.5 1.5-1.5 1.5 0.67 1.5 1.5-0.67 1.5-1.5 1.5z"/>
+                </svg>
+                TradingView
+              </a>
             </li>
             <li>
-              <a className="footer-link" href="https://youtube.com/@CryptoSignalsChannel" target="_blank" rel="noopener noreferrer">YouTube</a>
+              <a href="https://youtube.com/@CryptoSignalsChannel" target="_blank" rel="noopener noreferrer">
+                <svg className="footer-svg-icon" viewBox="0 0 24 24">
+                  <path d="M2.05 7.95c-0.39-0.39-0.39-1.04 0-1.43l1.71-1.71c0.38-0.38 1.02-0.38 1.41 0l1.72 1.72c0.39 0.39 0.39 1.04 0 1.43L3.48 12.3c-0.39 0.39-1.02 0.39-1.41 0L2.05 10.53c-0.39-0.39-0.39-1.04 0-1.43zM7.16 5.16c-0.39-0.39-1.02-0.39-1.41 0L0.5 9.58c-0.39 0.39-0.39 1.04 0 1.43l1.71 1.71c0.39 0.39 1.02 0.39 1.41 0l1.72-1.72zM18.05 7.95c0.39 0.39 1.02 0.39 1.41 0l1.71-1.71c-0.38 0.38-1.02 0.38-1.41 0L23.95 6.63c-0.39-0.39-1.02-0.39-1.41 0L22.58 5.16c-0.39 0.38-0.39 1.02 0 1.43l1.71 1.71c0.39 0.39 1.02 0.39 1.41 0l-1.72-1.72zM14.9 15.05l1.41 1.41c0.38-0.38 0.97-0.97 0.97-1.41s-0.59-1.03-0.97-1.41l-1.41-1.41c-0.38 0.38-0.97 0.97-1.41 1.41l1.41 1.41c0.38-0.38 0.97-0.97 0.97-1.41zm6.46-10.46l1.41 1.41c0.38-0.38 0.97-0.97 0.97-1.41s-0.59-1.03-0.97-1.41l-1.41-1.41c-0.38 0.38-0.97 0.97-1.41 1.41l1.41 1.41c-0.38-0.38-0.97-0.97-1.41 1.41zM22.58 14.9l1.41 1.41c0.38-0.38 0.97-0.97 0.97-1.41s-0.59-1.03-0.97-1.41l-1.41-1.41c-0.38 0.38-0.97 0.97-1.41 1.41l1.41 1.41c-0.38-0.38-0.97-0.97-1.41 1.41zm-14.98 1.58l1.41 1.41c0.38-0.38 0.97-0.97 0.97-1.41s-0.59-1.03-0.97-1.41l-1.41-1.41c-0.38 0.38-0.97 0.97-1.41 1.41l1.41 1.41c-0.38-0.38-0.97-0.97-1.41 1.41z"/>
+                </svg>
+                YouTube
+              </a>
             </li>
             <li>
-              <a className="footer-link" href="https://instagram.com/cryptocurrency_signals_channel" target="_blank" rel="noopener noreferrer">Instagram</a>
+              <a href="https://instagram.com/cryptocurrency_signals_channel" target="_blank" rel="noopener noreferrer">
+                <svg className="footer-svg-icon" viewBox="0 0 24 24">
+                  <path d="M12 2.163c3.203 0 3.584.012 4.85.07 3.244.183 4.779 1.6 4.952 4.889.093.215.118.473.077.703-.071.437-1.666.3-3.224.66-3.224-1.333 0-1.522.55-1.825.948l-.1.13-.088-.157c-.56-.078-1.135-.162-1.72-.226-.584-.064-1.168-.127-1.752-.19a10.225 10.225 0 00-1.816.077C9.093 3.518 8.5 3.948 8.5 5.268c0 2.045 1.328 3.392 3.118 3.633.066.038.133.069.201.095a6.742 6.742 0 00-.602 2.076c-.026.14-.048.288-.066.435-.132.108-.315.173-.533.173-.306 0-.59-.066-.866-.198l.111-.18.088.157c.56.078 1.135.162 1.72.226 5.82 1.268 6.5 5.577 6.5 10.195 0 4.65-2.956 8.818-6.787 9.537-.055.075-.112.144-.18.213a5.749 5.749 0 01-.615-.667l.1-.157c.56.078 1.135.162 1.72.226a6.729 6.729 0 00.614-.037c.265.025.535.038.808.038.308 0 .588-.07.856-.187.43-.164.734-.392.965-.676.11-.155.22-.256.296-.384.15-.258.223-.47.223-.749 0-.258-.073-.524-.208-.748-.135-.225-.34-.41-.61-.566a10.567 10.567 0 00-.73-.515 5.425 5.425 0 00-.244-.056 5.55 5.55 0 00-.291.025 5.528 5.528 0 00-.459.098c-.215.08-.415.16-.57.223-.086.03-1.719.03-2.094 0-.086-.023-.17.01-.257.085-.112.21-.23.25-.363.068-.19.08-.425.077-.703.02-.63-.26-1.07-.67-1.39-.38-.3-0.75-.64-1.11-.948l.1.13.088.157c.56.078 1.135.162 1.72.226.31.055.628.068.942.068.308 0 .588-.07.856-.187.43.43.714.91.95 1.418.07.13.105.26.117.4.012.14-.07.32-.17.457-.07.138-.07.288-.07.438 0 0 0 .11.02.24.01.12.04.25.07.24.137.06.34.12.42.196a7.91 7.91 0 01-.74.577c-.22.086-.45.165-.686.243.094.005.186.01.286.01.1 0 .201-.01.297-.05.256-.056-.018-.116-.07-.234-.088-.204-.025-.42-.12-.605-.25a7.113 7.113 0 00-.603.051 4.69 4.69 0 00-.315.173c-.12.03-.237.055-.358.088-.097.027-2.038.03-3.723.01-1.681-.02-3.076-.285-4.189-.876-.506-.215-.777-.293-.917-.37a4.706 4.706 0 00-.172.075 4.567 4.567 0 00-.12.155 4.803 4.803 0 00-.01.12 5.102 5.102 0 00.01.146 4.728 4.728 0 00.108.206.081.081 0 01.06.035 4.795 4.795 0 00.206.108 4.823 4.823 0 00.162.198 4.461 4.461 0 00.138.18 4.578 4.578 0 00.102.15 3.359 3.359 0 00.086.14 3.875 3.875 0 00.084.095 4.136 4.136 0 00.07.14 3.604 3.604 0 00.058.094 3.977 3.977 0 00.044.07 3.565 3.565 0 00.031.059 3.498 3.498 0 00.021.05 3.405 3.405 0 00.01.042 3.309 3.309 0 00.006.033 3.223 3.223 0 00.003.021 3.148 3.148 0 00.003.013 3.078 3.148 0 00.002.005 3.015 3.015 0 00.002.003 3 3 0 00.002.003 2.949 2.949 0 00.002.005 2.895 2.949 0 00.003.011 2.842 2.949 0 00.003.015 2.79 2.949 0 00.004.019 2.737 2.949 0 00.005.023 2.685 2.949 0 00.005.027 2.634 2.949 0 00.005.031 2.583 2.949 0 00.005.035 2.533 2.949 0 00.005.039 2.483 2.949 0 00.005.043 2.433 2.949 0 00.005.047 2.383 2.949 0 00.005.051 2.333 2.949 0 00.005.055 2.283 2.949 0 00.005.059 2.233 2.949 0 00.005.063 2.183 2.949 0 00.005.067 2.133 2.949 0 00.005.071 2.083 2.949 0 00.005.075 2.033 2.949 0 00.005.079 1.983 2.949 0 00.005.083 1.933 2.949 0 00.005.087 1.883 2.949 0 00.005.091 1.833 2.949 0 00.005.095 1.783 2.949 0 00.005.099 1.733 2.949 0 00.005.103 1.683 2.949 0 00.005.107 1.633 2.949 0 00.005.111 1.583 2.949 0 00.005.115 1.533 2.949 0 00.005.119 1.483 2.949 0 00.005.123 1.433 2.949 0 00.005.127 1.383 2.949 0 00.005.131 1.333 2.949 0 00.005.135 1.283 2.949 0 00.005.139 1.233 2.949 0 00.005.143 1.183 2.949 0 00.005.147 1.133 2.949 0 00.005.151 1.083 2.949 0 00.005.155 1.033 2.949 0 00.005.159 0.983 2.949 0 00.005.163 0.933 2.949 0 00.005.167 0.883 2.949 0 00.005.171 0.833 2.949 0 00.005.175 0.783 2.949 0 00.005.179 0.733 2.949 0 00.005.183 0.683 2.949 0 00.005.187 0.633 2.949 0 00.005.191 0.583 2.949 0 00.005.195 0.533 2.949 0 00.005.199 0.483 2.949 0 00.005.203 0.433 2.949 0 00.005.207 0.383 2.949 0 00.005.211 0.333 2.949 0 00.005.215 0.283 2.949 0 00.005.219 0.233 2.949 0 00.005.223 0.183 2.949 0 00.005.227 0.133 2.949 0 00.005.131 1.333 2.949 0 00.005.135 1.283 2.949 0 00.005.139 1.233 2.949 0 00.005.143 1.183 2.949 0 00.005.147 1.133 2.949 0 00.005.151 1.083 2.949 0 00.005.159 0.983 2.949 0 00.005.163 0.933 2.949 0 00.005.167 0.883 2.949 0 00.005.171 0.833 2.949 0 00.005.175 0.783 2.949 0 00.005.179 0.733 2.949 0 00.005.183 0.683 2.949 0 00.005.191 0.583 2.949 0 00.005.195 0.533 2.949 0 00.005.199 0.483 2.949 0 00.005.203 0.433 2.949 0 00.005.207 0.383 2.949 0 00.005.211 0.333 2.949 0 00.005.215 0.283 2.949 0 00.005.219 0.233 2.949 0 00.005.223 0.183 2.949 0 00.005.227 0.133 2.949 0 00.005.131 1.333 2.949 0 00.005.135 1.283"/>
+                </svg>
+                @cryptosignaladminbot
+              </a>
             </li>
           </ul>
         </div>
-        <div className="footer-col footer-contact">
+
+        {/* VIP & Automated Setup column — inline SVG icons */}
+        <div className="footer-col footer-vip">
           <h4 className="footer-heading">VIP &amp; Support</h4>
-          <p className="footer-line">Founder: <span className="footer-handle">@jackmichel</span></p>
-          <p className="footer-line">
-            VIP Bot: <a className="footer-link" href="https://t.me/cryptosignaladminbot" target="_blank" rel="noopener noreferrer">@cryptosignaladminbot</a>
-          </p>
-          <p className="footer-line">VIP Access: $50/mo</p>
+          <div className="footer-vip-row">
+            <span className="footer-vip-icon">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+              </svg>
+            </span>
+            <div>
+              <div className="footer-vip-label">PRO / VIP ACCESS</div>
+              <div className="footer-vip-price">$50 / mo</div>
+            </div>
+          </div>
+          <div className="footer-vip-row">
+            <span className="footer-vip-icon">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 3L5 9l7 7-7 7.01 2.5 2.49-1.06 1.08L16 21l7-7 1.41 1.41L3 18l7.91-7.91L12 3zM9 5v14l7-7V5H9z"/>
+              </svg>
+            </span>
+            <div>
+              <div className="footer-vip-label"><a href="https://t.me/cryptosignaladminbot" target="_blank" rel="noopener noreferrer">GET VIP CODE</a></div>
+              <div className="footer-vip-price">@cryptosignaladminbot</div>
+            </div>
+          </div>
+          <div className="footer-vip-row">
+            <span className="footer-vip-icon">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15.01c-.76 0-1.45-.3-1.95-.85l2.46-2.46c.03-.18.04-.37.04-.56 0-1.16-.93-2.1-2.1-2.1-.67 0-1.29.26-1.76.73L5.83 9.53c-.45.17-.79.57-1.02.98-.15.25-.23.53-.23.83 0 .31.07.6.07.85l2.46 2.46c-.33.75-.08 1.74.55 2.18.63.43 1.38.65 2.42.65s1.79-.22 2.42-.65c.25-.3.23-.58-.23-.83-.16-.41-.5-.76-1.02-.98l2.46-2.46c.46-.45.85-.93.85-1.45z"/>
+              </svg>
+            </span>
+            <div>
+              <div className="footer-vip-label"><span>@jackmichel</span></div>
+              <div className="footer-vip-price">Founder</div>
+            </div>
+          </div>
         </div>
       </div>
       <div className="footer-note">
-        ⚠️ Official reminder: we never DM you first asking for funds. All VIP subscriptions and
-        web access codes are handled exclusively through @cryptosignaladminbot. DYOR — not
-        financial advice. Trade at your own risk.
+        ⚠️ Official reminder: we never DM you first asking for funds. All VIP subscriptions and web access codes are handled exclusively through @cryptosignaladminbot. DYOR — not financial advice. Trade at your own risk.
       </div>
     </footer>
   );
