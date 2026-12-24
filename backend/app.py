@@ -84,7 +84,10 @@ DISPOSABLE_EMAIL_DOMAINS = {
 def validate_email_address(email):
     if not isinstance(email, str) or len(email) > 254:
         return "Invalid email address."
-    match = re.fullmatch(r"[^\s@<>]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})", email)
+    match = re.fullmatch(
+        r"[^\s@<>]+@((?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,})",
+        email,
+    )
     if not match:
         return "Invalid email address."
     domain = match.group(1).lower().rstrip(".")
