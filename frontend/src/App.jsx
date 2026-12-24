@@ -408,9 +408,9 @@ function AppContent() {
   // -------------------------------------------------------------------------
   const headerChip = locked
     ? 'QUOTA LOCKED'
-    : backendOnline === false
-      ? 'NODE OFFLINE'
-      : 'NODE ONLINE';
+    : backendOnline === true
+      ? 'NODE ONLINE'
+      : 'NODE OFFLINE';
 
   if (isVerifyRoute) {
     const isSuccess = verifyState?.status === 'success';
@@ -551,13 +551,7 @@ export default function App() {
   return (
     <>
       <BackendWakeOverlay status={wakeStatus} progress={wakeProgress} />
-      <div
-        data-route-content
-        aria-hidden={!wakeReady}
-        style={{ display: wakeReady ? undefined : 'none' }}
-      >
-        <AppContent />
-      </div>
+      {wakeReady ? <AppContent /> : null}
     </>
   );
 }
