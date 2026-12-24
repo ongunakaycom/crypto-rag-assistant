@@ -53,6 +53,9 @@ export const authHeaders = () => {
 // GET /api/quota  ->  { remaining, used, limit, reset_at, bypass? }
 // ----------------------------------------------------------
 export const fetchQuota = async () => {
+  // Strictly auth-only: never call the backend (and never generate a
+  // crypto_rag_session_id) when there is no auth token.
+  if (!getToken()) return null;
   try {
     const res = await fetch(
       `${API_URL}/api/quota?session_id=${encodeURIComponent(getSessionId())}`,
@@ -156,6 +159,11 @@ export const logout = async () => {
 export const sendChatMessage = async (message, { onTimeout } = {}) => {
   if (!message || !message.trim()) {
     return { ok: false, status: 'error', error: 'Message cannot be empty.' };
+  }
+  // Strictly auth-only: never call the backend (and never generate a
+  // crypto_rag_session_id) when there is no auth token.
+  if (!getToken()) {
+    return { ok: false, status: 'auth', error: 'Authentication required. Please log in or register.' };
   }
 
   const controller = new AbortController();
