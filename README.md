@@ -1,4 +1,4 @@
-# Crypto RAG Assistant
+# Crypto Signals Channel
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Backend: Flask](https://img.shields.io/badge/Backend-Flask-blue?logo=flask)](https://flask.palletsprojects.com/)
@@ -12,11 +12,18 @@
 
 🔗 **Live Demo:** [frontend-5vw5.vercel.app](https://frontend-5vw5.vercel.app) · **API:** [crypto-rag-assistant-backend.onrender.com](https://crypto-rag-assistant-backend.onrender.com)
 
-An AI-powered **crypto research terminal**. Visitors land on a public, explorable **research terminal preview** — no signup wall, no forced redirects. They can browse the interface, read an example research session, and even type into the live composer. The moment a guest tries to **transmit** a question, the terminal explains that chat is **reserved for authenticated users** and offers one-click Login / Register.
-
-Signed-in users get answers grounded in live **multi-cryptocurrency** market data (BTC, ETH, SOL, AVAX, XRP…) with retrievable RAG source nodes and a **Crypto Matrix** terminal UI — up to **3 questions per day** on the free tier, with accounts **verified by email** through the Gmail API.
+Real-time crypto market telemetry, **5-gate order-flow filtering**, institutional liquidity sweep context, and source-linked AI market research for BTC, ETH, SOL and major pairs. Built as an institutional-style terminal UI with no signup wall and no forced redirects.
 
 > ⚠ Not financial advice. Answers are AI-generated from live market indicators.
+
+## Official channels
+
+- **Telegram:** https://t.me/BitcoinSignalsChannel
+- **TradingView:** https://tradingview.com/u/CryptoSignalsChannel/
+- **YouTube:** https://youtube.com/@CryptoSignalsChannel
+- **Instagram:** https://instagram.com/cryptocurrency_signals_channel
+
+No VIP pricing or sales copy is used in the app or documentation.
 
 ## Contributing
 
@@ -33,46 +40,96 @@ Signed-in users get answers grounded in live **multi-cryptocurrency** market dat
 
 ---
 
-## The visitor journey
+## Visitor journey (Zero-Flash, Auth-Only Terminal)
 
 ```text
-Land on the public preview  ──►  explore the terminal, type into the composer
+Land on PublicPreview ──► explore static showcase, zero /api/* calls,
+                          zero crypto_rag_session_id before login
         │
-        ├─ guest hits TRANSMIT ──►  ⚠ "ACCESS RESTRICTED — chat is available to
-        │                            authenticated users only" + Login / Register
-        │
-        ├─ clicks LOGIN / REGISTER ──►  Matrix-styled auth modal (on demand,
+        ├─ clicks LOGIN / REGISTER ──► Matrix-styled auth modal (on demand,
         │                               dismissible, never forced)
         │
-        ├─ registers ──►  24-hour single-use verification link (Gmail API)
-        │                 └─ verified ──►  sign in
+        ├─ Google one-click ──► GIS ID-token verified at POST /auth/google
+        │                      → auto-provisioned & verified immediately
         │
-        └─ signed in ──►  full research terminal: 3 questions/day, RAG sources,
-                          quota cells, live market context
+        ├─ email + password ──► POST /auth/signup → 24h single-use
+        │                      verification link (Gmail API) → POST /auth/login
+        │
+        └─ signed in ──► Terminal composer (ChatInput) + /api/quota + /api/chat
+                         unlocked: 3 questions/day, RAG sources, live market context
 ```
+
+### PublicPreview (unauthenticated)
+
+Visitors land instantly on a FOUC-free static `PublicPreview` showcase:
+- `position: relative` layout, zero blocking overlays.
+- Zero `/api/*` calls are made before login.
+- No `crypto_rag_session_id` is generated before authentication.
+- A silent background `/health` pre-warm wakes cold Render instances behind the scenes while the preview renders.
+- The preview shows an example research session and a locked-access CTA bar (Login / Register / Telegram). There is **no** guest composer and **no** `TRANSMIT` / `ACCESS RESTRICTED` flow.
+
+### Authenticated terminal
+
+After signing in, the full terminal mounts:
+- `ChatInput` composer becomes available.
+- `/api/quota` and `/api/chat` are strictly gated behind a valid Bearer token.
+- Unauthenticated callers receive `HTTP 401`; unverified accounts receive `HTTP 403`.
+
+---
+
+## Dual authentication
+
+### One-click Google Sign-In (Google Identity Services)
+
+The frontend loads the Google Identity Services (GIS) client on demand (`https://accounts.google.com/gsi/client`) when the auth modal opens and a client ID is configured.
+
+1. `Continue with Google` renders via `google.accounts.id.renderButton`.
+2. The GIS callback extracts `CredentialResponse.credential` (the ID-token JWT) — never the whole response object — and POSTs it to `POST /auth/google`.
+3. The backend verifies the ID token against `GOOGLE_CLIENT_ID` (signature, expiry, audience, issuer, `email_verified`) via `google.oauth2.id_token.verify_oauth2_token`.
+4. On success the user is auto-provisioned / upgraded to verified and issued a session token.
+
+Required config:
+- `VITE_GOOGLE_CLIENT_ID` on **Vercel** (frontend) — must equal the backend `GOOGLE_CLIENT_ID`.
+- `GOOGLE_CLIENT_ID` on **Render** (backend) — set via Render Dashboard.
+- `Cross-Origin-Opener-Policy: same-origin-allow-popups` and `Cross-Origin-Embedder-Policy: unsafe-none` in `frontend/vercel.json` so the GIS popup `postMessage` from `accounts.google.com` is not blocked.
+
+### Email & Password + Gmail API verification
+
+- `POST /auth/signup` — validates email syntax, blocks disposable domains, enforces ≥6 character password, rate-limits to 5 attempts/IP/10min.
+- Gmail API (`gmail.send` scope, **no SMTP**) sends a 24-hour single-use verification link.
+- `POST /auth/verify-email` — consumes the one-use token.
+- `POST /auth/resend-verification` — resend link (60-second cooldown).
+- `POST /auth/login` — email/password; unverified users get `EMAIL_NOT_VERIFIED` (403).
+- `GET /auth/me` — resolve Bearer token to user (403 if unverified, 401 if invalid).
+- `POST /auth/logout` — clear session.
+
+---
 
 ## Features
 
-- **Public landing, zero signup wall** — the app opens straight onto the Crypto Matrix preview with real Login / Register actions in the top bar. Auth is a *choice*, not a roadblock: the auth modal is dismissible and only appears on demand.
-- **Interactive guest preview with a soft auth gate** — guests can type into the actual composer. Submitting shows an amber `ACCESS RESTRICTED` warning (with Login / Register shortcuts) instead of an API call; anonymous traffic can never reach the chat backend.
-- **RAG-grounded multi-crypto chat** — detects all cryptocurrencies in your query (BTC, ETH, SOL, AVAX, XRP, ADA, DOGE, DOT…) and injects live market data + computed technical indicators (RSI, volatility, support/resistance) per coin into every prompt before the LLM answers. Market data comes from **CoinGecko** when an API key is set, and automatically falls back to **Kraken** then **Coinbase** (keyless) when CoinGecko rate-limits cloud IPs.
-- **Verified MongoDB Auth** — anonymous chat requests receive `HTTP 401`; unverified accounts receive `HTTP 403` and cannot access quota or chat. Signup validates address syntax, blocks common disposable domains, checks mail routing, and sends a 24-hour single-use verification link through the **Gmail API**.
-- **Daily 3-question quota (free tier)** — enforced *server-side* before any LLM provider call. `HTTP 429` when exhausted, with a live `RESET IN HH:MM:SS` countdown in the UI. Quota resets daily at **00:00 UTC**, persisted durably in MongoDB.
-- **Crypto Matrix UI** — phosphor-green terminal interface with an animated cryptographic matrix rain, quota energy cells `[ QUOTA: 3/3 BLOCKS ]`, expandable `[SRC_01 // DOC_REF]` citation nodes, and a streaming status line.
+- **Public landing, zero signup wall** — the app opens straight onto the Crypto Signals Channel preview with real Login / Register actions in the top bar. Auth is a *choice*, not a roadblock.
+- **Auth-only terminal** — the composer, quota, and chat endpoints mount only after authentication; guests never reach `/api/*`.
+- **RAG-grounded multi-crypto chat** — detects cryptocurrencies in your query (BTC, ETH, SOL, AVAX, XRP, ADA, DOGE, DOT…) and injects live market data + computed technical indicators (RSI, volatility, support/resistance) per coin before the LLM answers. Market data comes from **CoinGecko** when an API key is set, and falls back to **Kraken** then **Coinbase** (keyless).
+- **Daily 3-question quota (free tier)** — enforced *server-side* before any LLM provider call for authenticated users. `HTTP 429` when exhausted. Quota resets daily at **00:00 UTC**, persisted durably in MongoDB.
+- **Crypto Matrix UI** — cyan/blue AI-bot telemetry terminal with animated matrix rain, quota energy cells, expandable `[SRC_01 // DOC_REF]` citation nodes, and a streaming status line.
+- **Brand:** `GMAIL_FROM_NAME=Crypto Signals Channel` for all transactional email.
+
+---
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph Frontend["frontend/ — Vite + React (Vercel)"]
-        LP[Public Landing<br/>guest preview + warning]
-        UI[Matrix Terminal UI]
+        PP[PublicPreview<br/>static showcase, zero API calls]
+        UI[Matrix Terminal UI<br/>auth-only composer + chat]
+        AM[Auth Modal<br/>Google GIS + email/password]
     end
 
     subgraph Backend["backend/ — Flask (Render)"]
-        AUTH[AuthService<br/>MongoDB sessions]
+        AUTH[AuthService<br/>MongoDB users + tokens]
         MAIL[Gmail API<br/>verification links]
-        Q[QuotaService<br/>3 questions / day]
+        Q[QuotaService<br/>3 questions / day / UTC reset]
         CS[CryptoService<br/>market data + indicators]
         AI[LLM provider<br/>Google Gemini]
         DB[(MongoDB<br/>required)]
@@ -81,8 +138,9 @@ flowchart LR
     CG[CoinGecko API]
     KR[Kraken / Coinbase<br/>keyless fallback]
 
-    LP -- "guest TRANSMIT blocked in UI" --> LP
-    LP -- "POST /auth/signup" --> AUTH
+    PP -- "silent /health pre-warm" --> Backend
+    AM -- "POST /auth/google (GIS JWT)" --> AUTH
+    AM -- "POST /auth/signup /login" --> AUTH
     AUTH -- "24h verification link" --> MAIL
     UI -- "POST /api/chat" --> AUTH
     UI -- "GET /api/quota" --> Q
@@ -95,64 +153,106 @@ flowchart LR
     CS <-. "fallback" .-> KR
     Q <-. "durable counters" .-> DB
     AUTH <-. "users + sessions" .-> DB
-    AI --> CS --> Q --> UI
 ```
 
 ### Request flow
 
-`frontend` → `POST /api/chat {message, session_id}` → **auth gate** (`HTTP 401` for anonymous) → **quota check** (never calls the LLM when exhausted) → market data fetch (CoinGecko → Kraken → Coinbase) → indicator computation → LLM completion → response with `sources[]` for citation nodes → `quota{remaining, limit, reset_at}` returned to update the UI cells.
+`frontend` → `POST /api/chat {message, session_id}` → **auth gate** (`HTTP 401` for anonymous / `HTTP 403` for unverified) → **quota check** (never calls the LLM when exhausted) → market data fetch (CoinGecko → Kraken → Coinbase) → indicator computation → LLM completion → response with `sources[]` for citation nodes → `quota{remaining, limit, reset_at}` returned to update the UI cells.
 
-Guests never reach this flow: the frontend intercepts their transmissions and shows the access warning locally.
+---
 
 ## Monorepo layout
 
 ```text
 crypto-rag-assistant/
 ├── .github/
+│   ├── CONTRIBUTING.md        # branch + PR policy (main protected)
+│   ├── dependabot.yml
 │   └── workflows/
-│       ├── ci.yml           # build + syntax checks on every push/PR
-│       └── security.yml     # CodeQL, dependency audits, secret scan, review
-├── backend/                 # Flask API (Render)
-│   ├── app.py               # API + CryptoService + QuotaService + AuthService
-│   ├── tests/               # pytest suite (email verification)
-│   ├── requirements.txt
-│   ├── Procfile             # gunicorn entry for Render
-│   └── .env.example
-└── frontend/                # Vite + React SPA (Vercel)
-    ├── src/
-    │   ├── App.jsx          # public landing, auth modal, terminal shell, quota state
-    │   ├── components/      # MatrixRain, ChatWindow, Message, ChatInput
-    │   ├── lib/             # api client, constants
-    │   └── styles/theme.css # Crypto Matrix design tokens
-    ├── index.html
-    └── vercel.json
+│       ├── ci.yml             # backend-check + frontend-build on push/PR
+│       └── security.yml       # pip-audit, npm audit, secret scan, CodeQL
+├── backend/                   # Flask API (Render)
+│   ├── app.py                 # API + CryptoService + QuotaService + AuthService
+│   ├── tests/                 # pytest suite (email verification + Google auth)
+│   ├── requirements.txt       # exact pins (Flask==3.1.3, Werkzeug==3.1.9, …)
+│   ├── Procfile               # gunicorn entry for Render
+│   └── .env.example           # backend env var documentation
+├── frontend/                  # Vite + React SPA (Vercel)
+│   ├── public/
+│   │   ├── _headers           # COOP/COEP headers for GIS popup postMessage
+│   │   ├── logo.jpg
+│   │   └── og-logo.png
+│   ├── src/
+│   │   ├── App.jsx            # PublicPreview, auth modal, terminal shell
+│   │   ├── main.jsx           # React entry
+│   │   ├── components/
+│   │   │   ├── BrandLogo.jsx      # circular cyan/blue AI-bot telemetry mark
+│   │   │   ├── BackendWakeOverlay.jsx # inline wake status bar
+│   │   │   ├── ChatInput.jsx      # authenticated composer only
+│   │   │   ├── ChatWindow.jsx     # message list + empty state
+│   │   │   ├── Footer.jsx         # slim brand bar + disclaimer
+│   │   │   ├── MatrixRain.jsx     # animated cryptographic matrix rain
+│   │   │   └── Message.jsx        # individual chat message
+│   │   ├── hooks/
+│   │   │   └── useBackendWake.ts  # silent /health pre-warm + wake bar
+│   │   ├── lib/
+│   │   │   ├── apiBaseUrl.js      # VITE_API_BASE_URL / VITE_API_URL resolver
+│   │   │   ├── api.js             # fetch client (auth + chat + quota)
+│   │   │   └── constants.js
+│   │   ├── styles/
+│   │   │   └── theme.css          # design tokens + terminal header layout
+│   │   └── img/
+│   │       ├── favicon.svg
+│   │       ├── logo.svg
+│   │       ├── logo.jpg
+│   │       └── og-logo.svg
+│   ├── index.html             # metadata, canonical, og tags, JSON-LD
+│   ├── vercel.json            # rewrites + COOP/COEP headers
+│   ├── .env.example           # frontend env var documentation
+│   ├── package.json
+│   └── vite.config.js
 ```
+
+---
 
 ## The quota system
 
 | Aspect | Behavior |
 |---|---|
 | Limit | `DAILY_QUESTION_LIMIT` env var (default **3**) |
-| Identity | Authenticated user id, else `session_id` + IP + user-agent fingerprint |
+| Identity | Authenticated user id (strictly authenticated users only) |
 | Reset | Daily at **00:00 UTC** |
 | Enforcement | Server-side, **before** the LLM provider is called |
 | Exhausted | `HTTP 429` with `{ remaining: 0, limit, reset_at }` |
-| Inspection | `GET /api/quota` → `{ remaining, limit, reset_at }` |
-| Persistence | MongoDB `quotas` collection when configured; in-memory fallback |
-| Demo bypass | `X-Admin-Key: $ADMIN_BYPASS_KEY` header (optional, testing only) |
+| Inspection | `GET /api/quota` → `{ remaining, used, limit, reset_at }` |
+| Persistence | MongoDB `quotas` collection; in-memory fallback without DB |
+| Admin bypass | `X-Admin-Key: $ADMIN_BYPASS_KEY` header (optional, testing only) |
+
+---
 
 ## API reference
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/` | Health check (model, keys present, data freshness) |
-| `GET` | `/api/quota` | Current client's remaining daily questions |
+| `GET` | `/` | Health check (status, model, keys present, data freshness) |
+| `GET` | `/health` | Health check alias used by the frontend wake pre-warm |
+| `GET` | `/api/quota` | Current authenticated user's remaining daily questions |
 | `POST` | `/api/chat` | Ask a question — quota-gated, returns `reply` + `sources` + `quota` |
-| `GET` | `/metrics` | Latest computed BTC indicators |
-| `POST` | `/auth/signup` `/auth/login` `/auth/logout` | MongoDB auth; signup requires email verification |
+| `POST` | `/chat` | Backward-compatible alias for `/api/chat` |
+| `GET` | `/chat/history` | Chat history for a session (MongoDB) |
+| `GET` | `/metrics` | Latest computed indicators for a coin (`?coin=bitcoin`) |
+| `GET` | `/metrics/all` | Latest computed indicators for all loaded coins |
+| `POST` | `/reset` | Clear conversation history for a session |
+| `POST` | `/auth/signup` | Register (email validation + 24h single-use Gmail verification link) |
+| `POST` | `/auth/login` | Email/password login (403 if email not verified) |
+| `POST` | `/auth/logout` | Clear session |
+| `POST` | `/auth/google` | Verify a Google Identity Services ID-token JWT; auto-provisions/verifies the user |
+| `GET` | `/auth/me` | Resolve Bearer token to user profile (403 if unverified) |
 | `POST` | `/auth/verify-email` | Consume a one-use email verification token |
 | `POST` | `/auth/resend-verification` | Resend a verification link (60-second cooldown) |
-| `GET` | `/chat/history` | Chat history for a session (MongoDB) |
+| `PUT` | `/auth/profile` | Update authenticated user name / photoURL |
+
+---
 
 ## CI/CD & security pipeline
 
@@ -164,11 +264,11 @@ Two GitHub Actions workflows run on every push and pull request to `main`, plus 
 | | `frontend-build` | Installs npm dependencies and runs the Vite production build |
 | [`security.yml`](.github/workflows/security.yml) | `backend-dependency-audit` | [`pip-audit`](https://pypa.github.io/pip-audit/) against `requirements.txt` — fails on known CVEs |
 | | `frontend-dependency-audit` | `npm audit --audit-level=high` — fails on high/critical npm vulnerabilities |
-| | `security-scan` | **Custom in-repo general scanner** (pure bash + grep, see below) — fails on any finding |
+| | `security-scan` | **Custom in-repo general scanner** (pure bash + grep) — fails on any finding |
 
 ### The custom general security scanner
 
-The `security-scan` job is a self-contained bash script embedded directly in the workflow — no external dependencies, nothing to trust but `grep`. It sweeps the entire tracked tree for four problem classes:
+The `security-scan` job is a self-contained bash script embedded directly in the workflow — no external dependencies, nothing to trust but `grep`. It sweeps the entire tracked tree for problem classes including:
 
 1. **Sensitive files in the repo** — tracked `.env`, `.pem`, `.key`, `.p12`, `.pfx`, keystore or `id_rsa` files.
 2. **Hardcoded credentials** — Google API keys (`AIza…`), AWS access keys (`AKIA…`), GitHub tokens (`ghp_`/`gho_`/…), AI-provider keys (`sk-…`), Google OAuth client secrets (`GOCSPX-…`), PEM / OpenSSH / PGP private key blocks, Slack tokens, MongoDB URIs with embedded credentials.
@@ -178,6 +278,8 @@ The `security-scan` job is a self-contained bash script embedded directly in the
 Any finding fails the build with an inline `::error` annotation pointing at the offending file and reason.
 
 Both workflows run with least-privilege `permissions: contents: read`.
+
+---
 
 ## Local development
 
@@ -191,6 +293,16 @@ cp .env.example .env                                # fill in your keys
 python app.py                                       # http://localhost:8080
 ```
 
+Required backend env vars (documented in `backend/.env.example`):
+- `GOOGLE_CLIENT_ID` — Google OAuth2 / GIS client ID (set on Render as an env var; local dev falls back to the gitignored `backend/client_secret_*.json`).
+- `MONGO_URI` / `DB_NAME` — required for auth and quota persistence.
+- `DAILY_QUESTION_LIMIT=3` — default free-tier daily limit.
+- `GOOGLE_API_KEY` / `MODEL_ID` — Gemini provider.
+- `COINGECKO_API` — optional CoinGecko demo key.
+- `FRONTEND_URL` — CORS allow-list for the Vercel frontend.
+- `GMAIL_SENDER`, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_FROM_NAME=Crypto Signals Channel`, `ADMIN_NOTIFY_EMAIL` — Gmail API verification email.
+- `ADMIN_BYPASS_KEY` — optional quota bypass header (testing only).
+
 ### Frontend
 
 ```bash
@@ -200,6 +312,13 @@ cp .env.example .env                                # VITE_API_URL=http://localh
 npm run dev                                         # http://localhost:5173
 ```
 
+Required frontend env vars (documented in `frontend/.env.example`):
+- `VITE_API_URL` — backend base URL, no trailing slash (e.g. `http://localhost:8080`).
+- `VITE_BACKEND_URL` — optional wake URL used by `useBackendWake`; defaults to `VITE_API_URL`.
+- `VITE_GOOGLE_CLIENT_ID` — Google GIS client ID (public, not a secret; must match backend `GOOGLE_CLIENT_ID`).
+
+---
+
 ## Deployment
 
 ### Backend → Render
@@ -207,29 +326,48 @@ npm run dev                                         # http://localhost:5173
 1. Create a **Web Service** from this repo, root directory `backend`.
 2. Environment: **Python 3**, build command `pip install -r requirements.txt`,
    start command `gunicorn app:app --bind 0.0.0.0:$PORT` (see `Procfile`).
-3. Add environment variables: `GOOGLE_API_KEY`, `COINGECKO_API` (optional),
+3. Add environment variables: `GOOGLE_CLIENT_ID`, `GOOGLE_API_KEY`, `COINGECKO_API` (optional),
    `MONGO_URI` / `DB_NAME` (required for auth), `FRONTEND_URL=https://<your-app>.vercel.app`,
-   `DAILY_QUESTION_LIMIT=3`.
-4. Enable the Gmail API in a Google Cloud project and configure the OAuth audience for your Workspace organization. Create a **Web application** OAuth client with `http://localhost:8765/oauth2callback` as its authorized redirect URI for the one-time refresh-token setup. Authorize the Workspace sender with only the `https://www.googleapis.com/auth/gmail.send` scope. In Render, set `GMAIL_SENDER`, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_FROM_NAME=Crypto RAG Assistant`, and `ADMIN_NOTIFY_EMAIL=info@ongunakay.com`. Store OAuth secrets only in Render environment settings or local ignored `.env` files. No SMTP connection is used.
-5. Render injects `$PORT` automatically — the app binds to it dynamically.
+   `DAILY_QUESTION_LIMIT=3`, and the Gmail API vars (`GMAIL_SENDER`, `GMAIL_CLIENT_ID`,
+   `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_FROM_NAME=Crypto Signals Channel`,
+   `ADMIN_NOTIFY_EMAIL`).
+4. **Google OAuth:** Render CLI does not support service env var management — set `GOOGLE_CLIENT_ID`
+   via the Render Dashboard. Add your frontend URL to the Google Cloud Console
+   **Authorized JavaScript Origins** for the OAuth client.
+5. Enable the Gmail API in a Google Cloud project and configure the OAuth audience for your Workspace
+   organization. Create a **Web application** OAuth client with `http://localhost:8765/oauth2callback`
+   as its authorized redirect URI for the one-time refresh-token setup. Authorize the Workspace sender
+   with only the `https://www.googleapis.com/auth/gmail.send` scope. No SMTP connection is used.
+6. Render injects `$PORT` automatically — the app binds to it dynamically.
 
 ### Frontend → Vercel
 
 1. Create a project from this repo, root directory `frontend`
    (Vite is auto-detected; output dir `dist`).
-2. Add environment variable `VITE_API_URL=https://<your-backend>.onrender.com`.
+2. Add environment variables: `VITE_API_URL=https://<your-backend>.onrender.com` and
+   `VITE_GOOGLE_CLIENT_ID=139402313513-vd2ad8e4m2umup2ri5gp7s40072h6jam.apps.googleusercontent.com`.
 3. Deploy. CORS on the backend allow-lists `localhost:*` and `FRONTEND_URL`.
+
+---
 
 ## Security
 
 - All secrets are read from environment variables (`os.getenv` / `import.meta.env`).
 - `.env` files are git-ignored; `.env.example` documents every variable.
-- The public repo contains **no** hardcoded API keys or tokens, and CI enforces it with a custom in-repo secret scanner on every push.
+- `backend/client_secret_*.json` and `frontend/.env` / `.env.local` / `.env.production` are strictly
+  git-ignored and enforced by CI secret scanning. Never commit them.
+- The public repo contains **no** hardcoded API keys or tokens, and CI enforces it with a custom
+  in-repo secret scanner on every push.
 - Dependency supply chain is audited continuously: `pip-audit` for the backend, `npm audit` for the frontend.
-- Anonymous users cannot reach the chat backend — guest transmissions are blocked in the UI, and the API independently returns `HTTP 401`.
+- Anonymous users cannot reach the chat backend — the terminal composer and `/api/*` endpoints mount
+  only after authentication, and the API independently returns `HTTP 401`.
 - Rate limiting protects the paid LLM provider from abuse on the free tier.
-- Signup is limited to five attempts per IP per ten minutes; verification links expire after 24 hours and can be resent once per minute.
-- Successful verification sends an administrator notification. Notification delivery failures are logged and do not undo verification.
+- Signup is limited to five attempts per IP per ten minutes; verification links expire after 24 hours
+  and can be resent once per minute.
+- Successful verification sends an administrator notification. Notification delivery failures are logged
+  and do not undo verification.
+
+---
 
 ## License
 
