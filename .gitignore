@@ -46,3 +46,7 @@ yarn-error.log*
 
 # Backend source copy (do not commit the cloned source tree)
 backend/deep-seek-chat-bot-python/
+
+# Google OAuth client secret (never commit)
+client_secret_*.json
+backend/client_secret_*.json

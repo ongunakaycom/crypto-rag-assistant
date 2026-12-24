@@ -6,7 +6,7 @@ import BackendWakeOverlay from './components/BackendWakeOverlay.jsx';
 import Footer from './components/Footer.jsx';
 import BrandLogo from './components/BrandLogo.jsx';
 import { useBackendWake } from './hooks/useBackendWake.ts';
-import { fetchQuota, sendChatMessage, getToken, setToken, clearAuth, getMe, signup, login, logout, resendVerification, verifyEmail } from './lib/api.js';
+import { fetchQuota, sendChatMessage, getToken, setToken, clearAuth, getMe, signup, login, logout, resendVerification, verifyEmail, googleLogin } from './lib/api.js';
 
 let msgCounter = 0;
 const nextId = () => `m-${Date.now()}-${msgCounter++}`;
@@ -84,12 +84,78 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [gisReady, setGISReady] = useState(false);
+  const googleButtonRef = useRef(null);
+
+  // Shared wake state — shows an inline status bar while the backend is
+  // cold-starting, without blocking the modal or PublicPreview.
+  const { status: wakeStatus, progress: wakeProgress } = useBackendWake();
+  const waking = wakeStatus === 'checking' || wakeStatus === 'waking';
+
+  const handleGoogleCredential = async (credential) => {
+    setError(null);
+    setLoading(true);
+    try {
+      wakeNow();
+      const data = await googleLogin(credential);
+      if (data.success && data.token) {
+        setToken(data.token);
+        onAuth(data.user);
+      } else {
+        setError(data.error || 'Google sign-in failed.');
+      }
+    } catch {
+      setError('Network error. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Load Google Identity Services on demand (only when the auth modal opens).
+  useEffect(() => {
+    if (gisReady || document.getElementById('google-gis-script')) return;
+    const script = document.createElement('script');
+    script.id = 'google-gis-script';
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+      setGISReady(!!(window.google && window.google.accounts && window.google.accounts.id));
+    };
+    script.onerror = () => {
+      setError('Google Identity Services could not be loaded — use email credentials instead.');
+    };
+    document.head.appendChild(script);
+  }, [gisReady]);
+
+  // Render the native Google button once GIS is ready.
+  useEffect(() => {
+    if (!gisReady || !googleButtonRef.current) return;
+    google.accounts.id.initialize({
+      client_id: import.meta.env.VITE_GOOGLE_CLIENT_ID,
+      callback: handleGoogleCredential,
+      auto_select: false,
+      cancel_on_tap_outside: true,
+      prompt_parent_id: '',
+      context: 'signin',
+    });
+    google.accounts.id.renderButton(googleButtonRef.current, {
+      theme: 'filled_black',
+      size: 'large',
+      shape: 'rectangular',
+      text: 'continue_with',
+      width: '100%',
+      logo_alignment: 'center',
+      locale: 'en',
+    });
+  }, [gisReady]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
+      wakeNow();
       if (mode === 'login') {
         const data = await login(email, password);
         if (data.error === 'EMAIL_NOT_VERIFIED') {
@@ -139,7 +205,24 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
           Sign in or create an account to ask questions. No personal API key is needed.
         </div>
 
+        {/* Inline wake status bar — visible only while backend is cold-starting. */}
+        {waking && (
+          <div className="auth-wake-bar" role="status" aria-live="polite">
+            <span className="auth-wake-label">Checking backend — server is waking up…</span>
+            <div className="auth-wake-track">
+              <div
+                className="auth-wake-fill"
+                style={{ width: `${Math.min(Math.max(wakeProgress, 1), 99)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="auth-form">
+          {/* Continue with Google — native GIS button (filled_black, large, rectangular). */}
+          <div className="auth-google-section" ref={googleButtonRef} />
+          <div className="auth-divider">// OR EMAIL CREDENTIALS //</div>
+
           {isRegister && (
             <div className="auth-field">
               <label>USER ID (NAME)</label>
@@ -452,7 +535,7 @@ function AppContent({
 }
 
 export default function App() {
-  const { status: wakeStatus, progress: wakeProgress, overlayVisible } = useBackendWake();
+  const { status: wakeStatus, progress: wakeProgress, overlayVisible, wakeNow } = useBackendWake();
   const wakeReady = wakeStatus === 'ready';
 
   // Auth session + user, resolved once at boot.
@@ -501,6 +584,12 @@ export default function App() {
     bootstrap();
     return () => { active = false; };
   }, []);
+
+  // Re-ping backend wake the moment the auth modal opens so a cold-starting
+  // backend never blocks email or Google sign-in (inline wake bar shows state).
+  useEffect(() => {
+    if (authMode) wakeNow();
+  }, [authMode, wakeNow]);
 
   const handleAuth = useCallback((userData) => {
     if (!userData) return;
