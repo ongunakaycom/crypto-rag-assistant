@@ -1417,6 +1417,25 @@ body {
   font-family: var(--font-mono);
 }
 
+/* Fallback shown when Google client ID is not configured (no SVG/icon). */
+.auth-google-disabled {
+  width: 100%;
+  margin-bottom: 10px;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  color: var(--text-hash);
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  background: var(--glass);
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+
 /* Inline backend wake status bar inside the auth modal */
 .auth-wake-bar {
   display: flex;

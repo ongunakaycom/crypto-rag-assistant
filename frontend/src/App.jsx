@@ -5,7 +5,7 @@ import ChatInput from './components/ChatInput.jsx';
 import BackendWakeOverlay from './components/BackendWakeOverlay.jsx';
 import Footer from './components/Footer.jsx';
 import BrandLogo from './components/BrandLogo.jsx';
-import { useBackendWake } from './hooks/useBackendWake.ts';
+import { useBackendWake, wakeNow } from './hooks/useBackendWake.ts';
 import { fetchQuota, sendChatMessage, getToken, setToken, clearAuth, getMe, signup, login, logout, resendVerification, verifyEmail, googleLogin } from './lib/api.js';
 
 let msgCounter = 0;
@@ -86,6 +86,9 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
   const [error, setError] = useState(null);
   const [gisReady, setGISReady] = useState(false);
   const googleButtonRef = useRef(null);
+  const googleConfigured = Boolean(
+    import.meta.env.VITE_GOOGLE_CLIENT_ID && import.meta.env.VITE_GOOGLE_CLIENT_ID.trim()
+  );
 
   // Shared wake state — shows an inline status bar while the backend is
   // cold-starting, without blocking the modal or PublicPreview.
@@ -111,8 +114,10 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
     }
   };
 
-  // Load Google Identity Services on demand (only when the auth modal opens).
+  // Load Google Identity Services on demand (only when the auth modal opens
+  // and a Google client ID is configured).
   useEffect(() => {
+    if (!googleConfigured) return;
     if (gisReady || document.getElementById('google-gis-script')) return;
     const script = document.createElement('script');
     script.id = 'google-gis-script';
@@ -126,11 +131,11 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
       setError('Google Identity Services could not be loaded — use email credentials instead.');
     };
     document.head.appendChild(script);
-  }, [gisReady]);
+  }, [gisReady, googleConfigured]);
 
-  // Render the native Google button once GIS is ready.
+  // Render the native Google button once GIS is ready and configured.
   useEffect(() => {
-    if (!gisReady || !googleButtonRef.current) return;
+    if (!googleConfigured || !gisReady || !googleButtonRef.current) return;
     google.accounts.id.initialize({
       client_id: import.meta.env.VITE_GOOGLE_CLIENT_ID,
       callback: handleGoogleCredential,
@@ -148,7 +153,7 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
       logo_alignment: 'center',
       locale: 'en',
     });
-  }, [gisReady]);
+  }, [gisReady, googleConfigured]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -220,7 +225,13 @@ const AuthForm = ({ mode, onAuth, onModeChange, onPending, onClose }) => {
 
         <form onSubmit={handleSubmit} className="auth-form">
           {/* Continue with Google — native GIS button (filled_black, large, rectangular). */}
-          <div className="auth-google-section" ref={googleButtonRef} />
+          {googleConfigured ? (
+            <div className="auth-google-section" ref={googleButtonRef} />
+          ) : (
+            <div className="auth-google-disabled">
+              Google sign-in not configured — please use email credentials below.
+            </div>
+          )}
           <div className="auth-divider">// OR EMAIL CREDENTIALS //</div>
 
           {isRegister && (
