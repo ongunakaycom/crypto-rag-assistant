@@ -1277,55 +1277,6 @@ body {
   text-transform: uppercase;
 }
 
-/* ============================================================
-   Backend wake banner — Render cold start (1–99% progress bar)
-   ============================================================ */
-.wake-banner {
-  position: fixed;
-  inset-inline: 0;
-  top: 0;
-  z-index: 1000;
-  background: rgba(8, 17, 31, 0.92);
-  border-bottom: 1px solid rgba(0, 229, 255, 0.25);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  letter-spacing: 0.1em;
-}
-.wake-banner-inner {
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 8px 16px 10px;
-}
-.wake-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-.wake-label {
-  color: #7dd3fc;
-}
-.wake-pct {
-  color: var(--cyan);
-  font-variant-numeric: tabular-nums;
-}
-.wake-track {
-  margin-top: 7px;
-  height: 4px;
-  width: 100%;
-  background: #050B14;
-  border: 1px solid rgba(0, 229, 255, 0.2);
-  border-radius: 999px;
-  overflow: hidden;
-}
-.wake-bar {
-  height: 100%;
-  background: linear-gradient(90deg, var(--blue), var(--cyan));
-  box-shadow: 0 0 14px rgba(0, 229, 255, 0.6);
-  transition: width 0.6s ease;
-}
 
 /* ============================================================
    Footer — official links, VIP, disclaimer
