@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
+import { API_BASE_URL, isConfigured } from "../lib/apiBaseUrl.js";
 
 // Backend URL used to poll /health during Render cold starts.
-// Prefers VITE_BACKEND_URL, falls back to VITE_API_URL, then the Render default.
-const BACKEND_URL =
-  import.meta.env.VITE_BACKEND_URL ||
-  import.meta.env.VITE_API_URL ||
-  "https://your-backend.onrender.com";
+// Single source of truth: VITE_API_BASE_URL || VITE_API_URL.
+// No hardcoded placeholder fallback — if nothing is configured we
+// degrade gracefully instead of hitting a fake Render URL.
+const BACKEND_URL = API_BASE_URL;
 
 export type WakeStatus = "checking" | "waking" | "ready" | "error";
 
@@ -17,12 +17,27 @@ let backendReadyCache = false;
 export function useBackendWake() {
   const [status, setStatus] = useState<WakeStatus>(() => (backendReadyCache ? "ready" : "checking"));
   const [progress, setProgress] = useState(() => (backendReadyCache ? 100 : 1));
+  // Grace delay: do not paint the overlay UI for the first 250ms so a warm
+  // backend never flashes the spinner/progress bar on frame 1. The page
+  // background stays solid #050b14 during this window.
+  const [overlayVisible, setOverlayVisible] = useState(false);
 
   useEffect(() => {
     // Never re-poll once /health succeeded in this session.
     if (backendReadyCache) {
       setStatus("ready");
       setProgress(100);
+      setOverlayVisible(true);
+      return undefined;
+    }
+
+    // If no backend URL is configured, skip polling entirely and mark ready
+    // immediately so the app still mounts without a fake URL.
+    if (!isConfigured()) {
+      setStatus("ready");
+      setProgress(100);
+      backendReadyCache = true;
+      setOverlayVisible(true);
       return undefined;
     }
 
@@ -45,6 +60,7 @@ export function useBackendWake() {
         setProgress(100);
         setStatus("ready");
         backendReadyCache = true; // cache success at module scope
+        setOverlayVisible(true);
         if (tickTimer) clearInterval(tickTimer);
         if (checkTimer) clearInterval(checkTimer);
         return;
@@ -63,6 +79,11 @@ export function useBackendWake() {
       }
     };
 
+    // Paint the overlay only after the grace delay has elapsed.
+    const graceTimer = setTimeout(() => {
+      if (!cancelled) setOverlayVisible(true);
+    }, 250);
+
     setStatus("checking");
     setProgress(1);
     tickTimer = setInterval(advance, 1000);
@@ -71,10 +92,11 @@ export function useBackendWake() {
 
     return () => {
       cancelled = true;
+      clearTimeout(graceTimer);
       if (tickTimer) clearInterval(tickTimer);
       if (checkTimer) clearInterval(checkTimer);
     };
   }, []);
 
-  return { status, progress };
+  return { status, progress, overlayVisible };
 }
