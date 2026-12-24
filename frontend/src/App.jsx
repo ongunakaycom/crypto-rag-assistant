@@ -35,22 +35,20 @@ const PublicPreview = ({ onLogin, onRegister }) => (
           <span>ML-Validated Setups</span>
         </div>
 
-        {/* PRO / VIP access brief card */}
+        {/* Live channel & telemetry card (no pricing, no sales) */}
         <div className="preview-vip-card">
           <div className="preview-vip-row">
-            <div className="preview-vip-badge">PRO / VIP ACCESS</div>
-            <span className="preview-vip-price">$50 / mo</span>
+            <div className="preview-vip-badge">LIVE CHANNEL &amp; TELEMETRY</div>
           </div>
           <h3 className="preview-vip-title">Instant Ticker &amp; Setup Breakdown</h3>
-          <p className="preview-vip-desc">Historical setups, RSI/volatility regimes, support/resistance, and full technical context for BTC · SOL · ETH.</p>
+          <p className="preview-vip-desc">Track historical setups, RSI/volatility regimes, 5-gate order-flow sweeps, and full technical context for BTC, ETH, SOL, and major pairs.</p>
           <ul className="preview-vip-list">
-            <li><span className="preview-vip-tick">▸</span> Live Whale &amp; Institutional Sweep Detection</li>
-            <li><span className="preview-vip-tick">▸</span> Real-Time Entry, TP &amp; SL Pings</li>
-            <li><span className="preview-vip-tick">▸</span> Full Web Terminal Access — Open Positions, ML Analysis &amp; Funnel Metrics</li>
+            <li><span className="preview-vip-tick">▸</span> Live Whale &amp; Institutional Liquidity Sweep Detection</li>
+            <li><span className="preview-vip-tick">▸</span> Real-Time Market Structure, Momentum &amp; Key Levels</li>
+            <li><span className="preview-vip-tick">▸</span> Source-Linked AI Research &amp; Order-Flow Context</li>
           </ul>
           <div className="preview-vip-sub">
-            <span className="preview-vip-label">Instant Automated Setup (USDT / USDC)</span>
-            <a href="https://t.me/cryptosignaladminbot" target="_blank" rel="noopener noreferrer" className="preview-vip-link">Subscribe &amp; get your web login code via @cryptosignaladminbot</a>
+            <a href="https://t.me/BitcoinSignalsChannel" target="_blank" rel="noopener noreferrer" className="preview-vip-link">Join Official Telegram Channel →</a>
           </div>
         </div>
       </section>
@@ -69,7 +67,7 @@ const PublicPreview = ({ onLogin, onRegister }) => (
           <div className="preview-cta-actions">
             <button type="button" className="preview-cta ghost" onClick={onLogin}>LOGIN</button>
             <button type="button" className="preview-cta" onClick={onRegister}>REGISTER</button>
-            <a href="https://t.me/cryptosignaladminbot" target="_blank" rel="noopener noreferrer" className="preview-cta-link">GET VIP CODE (@cryptosignaladminbot)</a>
+            <a href="https://t.me/BitcoinSignalsChannel" target="_blank" rel="noopener noreferrer" className="preview-cta-link">TELEGRAM CHANNEL ↗</a>
           </div>
         </div>
       </section>
