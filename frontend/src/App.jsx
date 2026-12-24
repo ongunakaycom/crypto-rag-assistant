@@ -547,10 +547,17 @@ function AppContent() {
 
 export default function App() {
   const { status: wakeStatus, progress: wakeProgress } = useBackendWake();
+  const wakeReady = wakeStatus === 'ready';
   return (
     <>
       <BackendWakeOverlay status={wakeStatus} progress={wakeProgress} />
-      <AppContent />
+      <div
+        data-route-content
+        aria-hidden={!wakeReady}
+        style={{ display: wakeReady ? undefined : 'none' }}
+      >
+        <AppContent />
+      </div>
     </>
   );
 }
